@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Android runtime additions; appended after e60qu0-mode0-test.dtsi by
+ * tools/rail-test-dts.py --android. Display: unlimited refreshes with the
+ * same per-unit VCOM, power-good and deadline checks. Wi-Fi: RTL8821CS on
+ * USDHC3, power sequence from the stock E60QU0 (PCB 80) board file. */
+/ {
+	reg_wifi_3v3: regulator-wifi-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "wifi-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio4 29 GPIO_ACTIVE_LOW>;	/* SD2_DAT6, active low on E60QU0 */
+		startup-delay-us = <100000>;
+	};
+
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		/* RST (SD2_DAT7) low during power-up; WIFI_DIS (KEY_ROW4) high to run. */
+		reset-gpios = <&gpio5 0 GPIO_ACTIVE_LOW>, <&gpio4 1 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <100>;
+	};
+};
+
+&e60qu0_screen_pmic {
+	ridi,panel-runtime;
+};
+
+&epdc {
+	ridi,runtime-probe;
+	ridi,android-runtime;
+};
+
+/* Portrait touch: panel is native landscape, fb rotated 90 deg CCW, so swap
+ * axes and invert the new Y (stock 4.4 also applied INV_Y). Verify on device. */
+&e60qu0_touch_mt {
+	cy,flags = <0x18>;	/* FLIP|INV_X: measured corner taps 2026-12-12 */
+};
+
+&pxp {
+	status = "okay";
+};
+
+&usdhc3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_e60qu0_wifi>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	vmmc-supply = <&reg_wifi_3v3>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	non-removable;
+	cap-power-off-card;
+	keep-power-in-suspend;
+	cap-sdio-irq;
+	no-1-8-v;
+	status = "okay";
+};
+
+&iomuxc {
+	pinctrl_e60qu0_wifi: e60qu0wifigrp {
+		fsl,pins = <
+			MX6SL_PAD_SD3_CLK__SD3_CLK 0x10059
+			MX6SL_PAD_SD3_CMD__SD3_CMD 0x17059
+			MX6SL_PAD_SD3_DAT0__SD3_DATA0 0x17059
+			MX6SL_PAD_SD3_DAT1__SD3_DATA1 0x17059
+			MX6SL_PAD_SD3_DAT2__SD3_DATA2 0x17059
+			MX6SL_PAD_SD3_DAT3__SD3_DATA3 0x17059
+			MX6SL_PAD_SD2_DAT6__GPIO4_IO29 0x1b0b0
+			MX6SL_PAD_SD2_DAT7__GPIO5_IO00 0x1b0b0
+			MX6SL_PAD_KEY_ROW4__GPIO4_IO01 0x1b0b0
+			MX6SL_PAD_SD2_DAT5__GPIO4_IO31 0x1b0b0
+		>;
+	};
+};
+
+/*
+ * Frontlight: LM3630A on I2C2 @0x36 (stock 1-0036) with FL_EN = GPIO2_10
+ * (EPDC_PWRCTRL3) driven high, from kernel/pm/dts/e60qu0-pm-4-frontlight.dtsi.
+ * Stock default currents are C1=0x0a, C2=0x05; start at 5/5 (<= both) until
+ * the bank mapping is confirmed by eye.
+ */
+&gpio2 {
+	fl-en-hog {
+		gpio-hog;
+		gpios = <10 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "FL_EN";
+	};
+};
+
+&i2c2 {
+	frontlight@36 {
+		compatible = "ti,lm3630a";
+		reg = <0x36>;
+		ridi,current-a = /bits/ 8 <5>;
+		ridi,current-b = /bits/ 8 <5>;
+		/* Warm/cool strings are on the opposite banks from E70Q10. */
+		ridi,swap-color-banks;
+	};
+};
+
+&iomuxc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_e60qu0_fl_hog>;
+
+	pinctrl_e60qu0_fl_hog: e60qu0flhoggrp {
+		fsl,pins = <
+			MX6SL_PAD_EPDC_PWRCTRL3__GPIO2_IO10 0x17059
+		>;
+	};
+};
+
+/* Status LED: named for the lights HAL battery channel; no heartbeat. */
+/ {
+	leds {
+		boot-witness {
+			label = "ridi:green";
+			/delete-property/ linux,default-trigger;
+			default-state = "off";
+		};
+	};
+};
+
+/* Cover hall sensor (TLE4913). Stock reads it as gpio140 = GPIO5_12, the same
+ * pin as E70Q10; low while the cover is closed. */
+/ {
+	gpio-keys {
+		pinctrl-0 = <&pinctrl_probe_keys &pinctrl_e60qu0_hall>;
+
+		hall {
+			label = "hall-cover";
+			gpios = <&gpio5 12 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <50>;
+			wakeup-source;
+		};
+	};
+};
+
+&iomuxc {
+	pinctrl_e60qu0_hall: e60qu0hallgrp {
+		fsl,pins = <MX6SL_PAD_SD1_DAT4__GPIO5_IO12 0x1b0b0>;
+	};
+};
+
+/* ---- PM step 1 (kernel/pm/dts/e60qu0-pm-1-pmic-readonly.dtsi) ---- */
+&i2c3 {
+	clock-frequency = <100000>;	/* stock mx6_ntx_i2c2_data.bitrate */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_e60qu0_i2c3>;
+	status = "okay";
+
+	e60qu0_pmic: pmic@32 {
+		compatible = "ricoh,rc5t619";
+		reg = <0x32>;
+
+		regulators {
+			/* Stock: always_on=1 for all of these (board-mx6sl_ntx.c:1566-1583). */
+			rc5t619_dc1: DCDC1 {	/* Core2_1V3_SOC, stock 1400 mV */
+				regulator-name = "RC5T619_DC1";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_dc2: DCDC2 {	/* Core3_3V3 */
+				regulator-name = "RC5T619_DC2";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_dc3: DCDC3 {	/* Core2_1V3_ARM, stock 1425 mV */
+				regulator-name = "RC5T619_DC3";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_dc4: DCDC4 {	/* Core4_1V2 (DDR) */
+				regulator-name = "RC5T619_DC4";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_dc5: DCDC5 {	/* Core4_1V8 */
+				regulator-name = "RC5T619_DC5";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_ldo1: LDO1 {	/* IR_3V3 */
+				regulator-name = "RC5T619_LDO1";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_ldo2: LDO2 {	/* Core1_3V3 */
+				regulator-name = "RC5T619_LDO2";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_ldo3: LDO3 {	/* Core5_1V2 */
+				regulator-name = "RC5T619_LDO3";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_ldo5: LDO5 {	/* SPD_3V3 */
+				regulator-name = "RC5T619_LDO5";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			rc5t619_ldo6: LDO6 {	/* DDR_0V6 */
+				regulator-name = "RC5T619_LDO6";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+			LDORTC1 {		/* VDD_RTC_3V3 */
+				regulator-name = "RC5T619_LDORTC1";
+				regulator-boot-on;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+&iomuxc {
+	pinctrl_e60qu0_i2c3: e60qu0i2c3grp {
+		fsl,pins = <
+			/* Stock pads (board-mx6sl_ntx.h:237-238); Paper Pro values. */
+			MX6SL_PAD_REF_CLK_24M__I2C3_SCL 0x4001b8b1
+			MX6SL_PAD_REF_CLK_32K__I2C3_SDA 0x4001b8b1
+		>;
+	};
+};
+
+/* ---- PM step 2a (kernel/pm/dts/e60qu0-pm-2-cpu-power.dtsi): no DC ranges ---- */
+&reg_arm {
+	vin-supply = <&rc5t619_dc3>;
+};
+
+&reg_soc {
+	vin-supply = <&rc5t619_dc1>;
+};
+
+&reg_pu {
+	vin-supply = <&rc5t619_dc1>;
+};
+
+/* Step 2b only:
+&rc5t619_dc3 {
+	regulator-min-microvolt = <950000>;
+	regulator-max-microvolt = <1425000>;
+};
+*/
+
+/*
+ * The base DT deletes this because ldo2p5-dummy lives in cpuidle-imx6sl.c and
+ * is only built with CONFIG_CPU_IDLE (imx6sl.dtsi:120, usbmisc 893). With
+ * CPU_IDLE=y restore it: busfreq/IRAM idle then keep 2P5 up while VBUS wake
+ * is armed. Without CPU_IDLE this line makes USB defer forever, so ship the
+ * DT and the config together.
+ */
+&usbmisc {
+	vbus-wakeup-supply = <&reg_vbus_wakeup>;
+};
+
+/* PM step 2b: let cpufreq set VDD_ARM per OPP (bypass mode forwards to DC3),
+ * same range as stock and the Paper Pro. Measured before: DC3 fixed 1.40 V. */
+&rc5t619_dc3 {
+	regulator-min-microvolt = <950000>;
+	regulator-max-microvolt = <1425000>;
+};
+
+/* ---- PM step 3 (kernel/pm/dts/e60qu0-pm-3-pmic-irq.dtsi) ---- */
+&e60qu0_pmic {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_e60qu0_pmic_irq>;
+	interrupt-parent = <&gpio5>;
+	interrupts = <11 IRQ_TYPE_LEVEL_LOW>;
+	/* Enables the whole RC5T619 IRQ domain (charger, VBAT-low, RTC alarm). */
+	ricoh,charger-wakeup;
+	wakeup-source;
+	system-power-controller;
+};
+
+&iomuxc {
+	pinctrl_e60qu0_pmic_irq: e60qu0pmicirqgrp {
+		fsl,pins = <MX6SL_PAD_SD1_DAT0__GPIO5_IO11 0x1b0b0>;	/* PMIC INT#, 100k PU */
+	};
+};
+
+/* ---- PM step 5 (kernel/pm/dts/e60qu0-pm-5-suspend.dtsi) ---- */
+/ {
+	/* Stock: every button wakes (board-mx6sl_ntx.c:2489-2600). */
+	gpio-keys {
+		quick { wakeup-source; };
+		page-up { wakeup-source; };
+		page-down { wakeup-source; };
+		power { wakeup-source; };
+	};
+};
+
+/* Software rendering only. galcore re-powers the GPU on every resume and the
+ * Paper Pro hangs around the 512th suspend (imx6sl-e70q10.dts:602-609). */
+&gpu {
+	status = "disabled";
+};

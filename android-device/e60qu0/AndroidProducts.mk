@@ -1,0 +1,2 @@
+PRODUCT_MAKEFILES := $(LOCAL_DIR)/e60qu0_bringup.mk
+COMMON_LUNCH_CHOICES := e60qu0_bringup-eng

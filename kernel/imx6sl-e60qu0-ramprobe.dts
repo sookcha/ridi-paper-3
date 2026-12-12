@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "imx6sl.dtsi"
+
+/ {
+	model = "RIDI PAPER 3 (Netronix E60QU0) RAM probe";
+	compatible = "ridi,e60qu0", "fsl,imx6sl";
+
+	aliases {
+		mmc0 = &usdhc4;
+		mmc1 = &usdhc2;
+	};
+
+	chosen {
+		stdout-path = &uart1;
+	};
+
+	/* Initial map from 1 GiB board and NTX boot convention. ATAGs may trim it. */
+	memory {
+		device_type = "memory";
+		reg = <0x80000000 0x3e000000>;
+	};
+
+	/* Stock HWCFG keypad 27: PGUP, PGDN and TP_ON. */
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_probe_keys>;
+
+		quick {
+			label = "Quick";
+			gpios = <&gpio3 26 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_F1>;
+		};
+		page-up {
+			label = "Page Up";
+			gpios = <&gpio4 0 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_F21>;
+		};
+		page-down {
+			label = "Page Down";
+			gpios = <&gpio4 2 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_F22>;
+		};
+		power {
+			label = "Power";
+			gpios = <&gpio5 8 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_POWER>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_probe_led>;
+
+		boot-witness {
+			label = "e60qu0:boot-witness";
+			/* Paper 3 stock PCB 80 ON/ACT LED, low to light. */
+			gpios = <&gpio5 10 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
+};
+
+/* EPDC becomes available only in the opt-in Mode0 diagnostic overlay. */
+&epdc {
+	status = "disabled";
+};
+
+/* Leave the stock charging, Wi-Fi, and frontlight circuits alone. */
+&snvs_poweroff {
+	status = "disabled";
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart1_probe>;
+	status = "okay";
+};
+
+&usbotg1 {
+	dr_mode = "otg";
+	disable-over-current;
+	status = "okay";
+};
+
+&usbmisc {
+	/* The NXP CPU-idle driver registers the dummy wake regulator. This probe
+	 * has neither CPU idle nor suspend; don't defer USB on that provider.
+	 */
+	/delete-property/ vbus-wakeup-supply;
+};
+
+/* PCB 80 switches CYTTSP5 to SoC I2C1 (zero-indexed bus 0 on stock). */
+&i2c1 {
+	clock-frequency = <100000>;
+	fsl,stock-transfer-clock-gating;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_probe_i2c1>;
+	status = "okay";
+
+	touchscreen@24 {
+		compatible = "cy,cyttsp5_i2c_adapter";
+		reg = <0x24>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_probe_touch>;
+		interrupt-parent = <&gpio5>;
+		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&gpio5 13 GPIO_ACTIVE_LOW>;
+
+		cyttsp5_core {
+			cy,irq_gpio = <134>;
+			cy,rst_gpio = <141>;
+			cy,hid_desc_register = <1>;
+			cy,level_irq_udelay = <10>;
+			cy,flags = <4>;
+
+			e60qu0_touch_mt: cy,mt {
+				cy,inp_dev_name = "cyttsp5_mt";
+				/* Keep raw landscape axes for validation; no Android transform yet. */
+				cy,flags = <0>;
+				cy,abs = <
+					0x35 0 1447 0 0
+					0x36 0 1071 0 0
+					0x3a 0 255 0 0
+					0xffffffff 0 255 0 0
+					0x39 0 15 0 0
+					0x30 0 255 0 0
+					0x31 0 255 0 0
+					0x34 0xffffffff 1 0 0
+					0x37 0 1 0 0
+					0x3b 0 255 0 0
+				>;
+			};
+		};
+	};
+};
+
+&i2c2 {
+	clock-frequency = <100000>;
+	fsl,stock-transfer-clock-gating;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_probe_i2c2>;
+	status = "okay";
+
+	e60qu0_screen_pmic: screen-pmic@62 {
+		compatible = "ridi,e60qu0-sy7636-logic-probe";
+		reg = <0x62>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_probe_pmic>;
+		vin-gpios = <&gpio2 14 GPIO_ACTIVE_HIGH>;
+		enable-gpios = <&gpio2 8 GPIO_ACTIVE_HIGH>;
+		vcom-gpios = <&gpio2 3 GPIO_ACTIVE_HIGH>;
+		power-good-gpios = <&gpio2 13 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* Same USDHC instances observed on stock. Pad groups follow the NTX routing. */
+&usdhc4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_emmc_probe>;
+	bus-width = <8>;
+	max-frequency = <25000000>;
+	non-removable;
+	no-1-8-v;
+	status = "okay";
+};
+
+&usdhc2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_sd_probe>;
+	bus-width = <4>;
+	max-frequency = <25000000>;
+	cd-gpios = <&gpio5 2 GPIO_ACTIVE_LOW>;
+	no-1-8-v;
+	status = "okay";
+};
+
+&iomuxc {
+	pinctrl_probe_i2c1: probei2c1grp {
+		fsl,pins = <
+			MX6SL_PAD_I2C1_SCL__I2C1_SCL 0x4001b8b1
+			MX6SL_PAD_I2C1_SDA__I2C1_SDA 0x4001b8b1
+		>;
+	};
+
+	pinctrl_probe_i2c2: probei2c2grp {
+		fsl,pins = <
+			MX6SL_PAD_I2C2_SCL__I2C2_SCL 0x4001f8b1
+			MX6SL_PAD_I2C2_SDA__I2C2_SDA 0x4001f8b1
+		>;
+	};
+
+	pinctrl_probe_pmic: probepmicgrp {
+		fsl,pins = <
+			MX6SL_PAD_EPDC_PWRWAKEUP__GPIO2_IO14 0x17059
+			MX6SL_PAD_EPDC_PWRCTRL1__GPIO2_IO08 0x17059
+			MX6SL_PAD_EPDC_VCOM0__GPIO2_IO03 0x17059
+			MX6SL_PAD_EPDC_PWRSTAT__GPIO2_IO13 0x1b0b0
+		>;
+	};
+
+	pinctrl_probe_touch: probetouchgrp {
+		fsl,pins = <
+			MX6SL_PAD_SD1_DAT3__GPIO5_IO06 0x1b0b1
+			MX6SL_PAD_SD1_DAT2__GPIO5_IO13 0x1b0b1
+		>;
+	};
+
+	pinctrl_probe_keys: probekeysgrp {
+		fsl,pins = <
+			MX6SL_PAD_KEY_COL1__GPIO3_IO26 0x1b0b0
+			MX6SL_PAD_KEY_COL4__GPIO4_IO00 0x1b0b0
+			MX6SL_PAD_KEY_COL5__GPIO4_IO02 0x1b0b0
+			MX6SL_PAD_SD1_DAT1__GPIO5_IO08 0x1b0b0
+		>;
+	};
+
+	pinctrl_probe_led: probeledgrp {
+		fsl,pins = <MX6SL_PAD_SD1_DAT7__GPIO5_IO10 0x1b0b0>;
+	};
+
+	pinctrl_uart1_probe: uart1probegrp {
+		fsl,pins = <
+			MX6SL_PAD_UART1_RXD__UART1_RX_DATA 0x1b0b1
+			MX6SL_PAD_UART1_TXD__UART1_TX_DATA 0x1b0b1
+		>;
+	};
+
+	pinctrl_emmc_probe: emmcprobegrp {
+		fsl,pins = <
+			MX6SL_PAD_FEC_MDIO__SD4_CLK 0x10059
+			MX6SL_PAD_FEC_TX_CLK__SD4_CMD 0x17059
+			MX6SL_PAD_FEC_RX_ER__SD4_DATA0 0x17059
+			MX6SL_PAD_FEC_CRS_DV__SD4_DATA1 0x17059
+			MX6SL_PAD_FEC_RXD1__SD4_DATA2 0x17059
+			MX6SL_PAD_FEC_TXD0__SD4_DATA3 0x17059
+			MX6SL_PAD_FEC_MDC__SD4_DATA4 0x17059
+			MX6SL_PAD_FEC_RXD0__SD4_DATA5 0x17059
+			MX6SL_PAD_FEC_TX_EN__SD4_DATA6 0x17059
+			MX6SL_PAD_FEC_TXD1__SD4_DATA7 0x17059
+		>;
+	};
+
+	pinctrl_sd_probe: sdprobegrp {
+		fsl,pins = <
+			MX6SL_PAD_SD2_CMD__SD2_CMD 0x17059
+			MX6SL_PAD_SD2_CLK__SD2_CLK 0x10059
+			MX6SL_PAD_SD2_DAT0__SD2_DATA0 0x17059
+			MX6SL_PAD_SD2_DAT1__SD2_DATA1 0x17059
+			MX6SL_PAD_SD2_DAT2__SD2_DATA2 0x17059
+			MX6SL_PAD_SD2_DAT3__SD2_DATA3 0x17059
+			MX6SL_PAD_SD2_DAT4__GPIO5_IO02 0x1b0b0
+		>;
+	};
+};

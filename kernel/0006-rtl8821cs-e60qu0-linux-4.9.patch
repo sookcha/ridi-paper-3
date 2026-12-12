@@ -1,0 +1,131 @@
+diff --git a/Makefile b/Makefile
+index 03ca215..4a97ced 100755
+--- a/Makefile
++++ b/Makefile
+@@ -106,7 +106,9 @@ CONFIG_PLATFORM_MIPS_PLM = n
+ CONFIG_PLATFORM_MSTAR389 = n
+ CONFIG_PLATFORM_MT53XX = n
+ CONFIG_PLATFORM_ARM_MX51_241H = n
+-CONFIG_PLATFORM_ARM_MX6 = y
++CONFIG_PLATFORM_ARM_MX6 = n
++# RIDI Paper 3 (E60QU0), i.MX6SL, Linux 4.9, power/reset via device tree
++CONFIG_PLATFORM_E60QU0 = y
+ CONFIG_PLATFORM_FS_MX61 = n
+ CONFIG_PLATFORM_ACTIONS_ATJ227X = n
+ CONFIG_PLATFORM_TEGRA3_CARDHU = n
+@@ -150,7 +152,7 @@ CONFIG_PLATFORM_NV_TK1 = n
+ CONFIG_DRVEXT_MODULE = n
+ 
+ #export TopDIR ?= $(shell pwd)
+-export TopDIR ?= $(shell pwd)/drivers/net/wireless/rtl8821cs
++export TopDIR ?= $(if $(src),$(src),$(shell pwd))
+ #EXTRA_CFLAGS += -mfloat-abi=hard
+ #echo EXTRA_CFLAGS = $EXTRA_CFLAGS
+ 
+@@ -1317,6 +1319,17 @@ KVER  := 2.6.31
+ KSRC ?= /lib/modules/2.6.31-770-g0e46b52/source
+ endif
+ 
++ifeq ($(CONFIG_PLATFORM_E60QU0), y)
++# Generic ARM/DT build: no board power hooks; MMC core (mmc-pwrseq + regulator)
++# powers the card and enumerates SDIO 024c:c821.
++EXTRA_CFLAGS += -DCONFIG_LITTLE_ENDIAN
++EXTRA_CFLAGS += -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT
++EXTRA_CFLAGS += -DCONFIG_CONCURRENT_MODE
++EXTRA_CFLAGS += -DCONFIG_PLATFORM_ANDROID
++EXTRA_CFLAGS += -DCONFIG_RADIO_WORK
++ARCH ?= arm
++endif
++
+ ifeq ($(CONFIG_PLATFORM_ARM_MX6), y)
+ EXTRA_CFLAGS += -DCONFIG_LITTLE_ENDIAN 
+ EXTRA_CFLAGS += -DCONFIG_IOCTL_CFG80211
+@@ -1899,6 +1912,7 @@ ifeq ($(CONFIG_RTL8723B), y)
+ $(MODULE_NAME)-$(CONFIG_MP_INCLUDED)+= core/rtw_bt_mp.o
+ endif
+ 
++CONFIG_RTL8821CS ?= m
+ obj-$(CONFIG_RTL8821CS) := $(MODULE_NAME).o
+ 
+ else
+diff --git a/os_dep/linux/ioctl_cfg80211.c b/os_dep/linux/ioctl_cfg80211.c
+index fb6d635..32e529b 100644
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -2475,7 +2475,15 @@ static int cfg80211_rtw_scan(struct wiphy *wiphy
+ check_need_indicate_scan_done:
+ 	if (_TRUE == need_indicate_scan_done) {
+ 		_rtw_cfg80211_surveydone_event_callback(padapter, request);
++#if (KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE)
++		{
++			struct cfg80211_scan_info info = { .aborted = false };
++
++			cfg80211_scan_done(request, &info);
++		}
++#else
+ 		cfg80211_scan_done(request, 0);
++#endif
+ 	}
+ 
+ cancel_ps_deny:
+diff --git a/os_dep/linux/os_intfs.c b/os_dep/linux/os_intfs.c
+index f79d416..d560f8e 100644
+--- a/os_dep/linux/os_intfs.c
++++ b/os_dep/linux/os_intfs.c
+@@ -3368,7 +3368,11 @@ restart:
+ 
+ 		oldfs = get_fs();
+ 		set_fs(KERNEL_DS);
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0))
++		err = sock_recvmsg(sock, &msg, MSG_DONTWAIT);
++#else
+ 		err = sock_recvmsg(sock, &msg, PAGE_SIZE, MSG_DONTWAIT);
++#endif
+ 		set_fs(oldfs);
+ 
+ 		if (err < 0)
+diff --git a/platform/platform_ops.c b/platform/platform_ops.c
+index 1dd1125..d403d42 100644
+--- a/platform/platform_ops.c
++++ b/platform/platform_ops.c
+@@ -6,34 +6,20 @@
+  * under the terms of version 2 of the GNU General Public License as
+  * published by the Free Software Foundation.
+  *
+- * This program is distributed in the hope that it will be useful, but WITHOUT
+- * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+- * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+- * more details.
+- *
+- * You should have received a copy of the GNU General Public License along with
+- * this program; if not, write to the Free Software Foundation, Inc.,
+- * 51 Franklin Street, Fifth Floor, Boston, MA 02110, USA
+- *
+- *
+  ******************************************************************************/
+-extern void ntx_wifi_power_ctrl(int iIsWifiEnable);
+-#ifndef CONFIG_PLATFORM_OPS
+ /*
+- * Return:
+- *	0:	power on successfully
+- *	others: power on failed
++ * E60QU0 / Linux 4.9: the stock NTX board hook ntx_wifi_power_ctrl() does not
++ * exist. Power, reset and card detect are owned by the device tree
++ * (mmc-pwrseq-simple + fixed regulator, non-removable USDHC3), so these are
++ * no-ops and the driver only registers its SDIO driver.
+  */
++#ifndef CONFIG_PLATFORM_OPS
+ int platform_wifi_power_on(void)
+ {
+-	int ret = 0;
+-	ntx_wifi_power_ctrl(1);
+-
+-	return ret;
++	return 0;
+ }
+ 
+ void platform_wifi_power_off(void)
+ {
+-	ntx_wifi_power_ctrl(0);
+ }
+ #endif /* !CONFIG_PLATFORM_OPS */

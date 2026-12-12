@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="config_disableLockscreenByDefault">true</bool>
+
+    <!-- Preserve the saved frontlight level on wake, including 0 (off).
+         The generic display-power floor otherwise raises a saved 0 to 10/1. -->
+    <integer name="config_screenBrightnessSettingMinimum">0</integer>
+    <integer name="config_screenBrightnessDark">0</integer>
+
+    <!-- No hardware Back/Home keys besides Quick, so keep the on-screen bar. -->
+    <bool name="config_showNavigationBar">true</bool>
+
+    <!-- This reader has no telephony, no Bluetooth and no screenshot chord. -->
+    <bool name="config_enableScreenshotChord">false</bool>
+    <bool name="config_voice_capable">false</bool>
+    <bool name="config_sms_capable">false</bool>
+    <bool name="config_bluetooth_default_profiles">false</bool>
+
+    <!-- PAPER exposes power off only. SystemUI appends the explicit cancel row. -->
+    <string-array translatable="false" name="config_globalActionsList">
+        <item>power</item>
+        <item>restart</item>
+    </string-array>
+    <!-- Charger IRQ wakes the CPU for LED updates, never the reader screen. -->
+    <bool name="config_unplugTurnsOnScreen">false</bool>
+    <!-- Start AppWidgetService without declaring android.software.app_widgets:
+         apps such as Moon+ Reader call AppWidgetManager on pause and crash on a
+         null manager, but no launcher here hosts widgets, so the service stays idle. -->
+    <bool name="config_enableAppWidgetService">true</bool>
+    <!-- E-Ink: no grey dim behind dialogs (dithers and needs full refreshes). -->
+    <bool name="config_ridiEinkDialogStyle">true</bool>
+</resources>

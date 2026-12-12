@@ -1,0 +1,327 @@
+diff --git a/drivers/video/fbdev/mxc/mxc_epdc_fb.c b/drivers/video/fbdev/mxc/mxc_epdc_fb.c
+index 802c702d..da2fa147 100644
+--- a/drivers/video/fbdev/mxc/mxc_epdc_fb.c
++++ b/drivers/video/fbdev/mxc/mxc_epdc_fb.c
+@@ -56,6 +56,9 @@
+ #include <linux/gpio.h>
+ #include <linux/regulator/driver.h>
+ #include <linux/regulator/tps65185.h>
++#ifdef CONFIG_E60QU0_SY7636_LOGIC_PROBE
++int e60qu0_sy7636_temperature(struct regulator *rail, int *temperature);
++#endif
+ #include <linux/fsl_devices.h>
+ #include <linux/bitops.h>
+ #include <linux/spinlock.h>
+@@ -313,6 +316,10 @@ struct mxc_epdc_fb_data {
+ 	int num_luts;
+ 	int max_num_updates;
+ 	bool in_init;
++	int e60qu0_mode0_requested;
++	bool e60qu0_runtime_probe;
++	bool e60qu0_mode0_ok;
++	atomic_t e60qu0_probe_updates;
+ 	bool hw_ready;
+ 	bool hw_initializing;
+ 	bool waiting_for_idle;
+@@ -1037,6 +1044,36 @@ static struct fb_videomode ed078kh1_mode = {
+ 	.flag = 0,
+ };
+ 
++/* E60QU0 stock selects Netronix PENG060D timings for ED060KH7C1. */
++static struct fb_videomode e60qu0_vmode = {
++	.name = "ED060KH7C1",
++	.refresh = 85,
++	.xres = 1448,
++	.yres = 1072,
++	.pixclock = 80000000,
++	.left_margin = 16,
++	.right_margin = 102,
++	.upper_margin = 4,
++	.lower_margin = 4,
++	.hsync_len = 28,
++	.vsync_len = 2,
++	.vmode = FB_VMODE_NONINTERLACED,
++};
++
++static struct imx_epdc_fb_mode e60qu0_panel_mode = {
++	.vmode = &e60qu0_vmode,
++	.vscan_holdoff = 4,
++	.sdoed_width = 10,
++	.sdoed_delay = 20,
++	.sdoez_width = 10,
++	.sdoez_delay = 20,
++	.gdclk_hp_offs = 562,
++	.gdsp_offs = 662,
++	.gdoe_offs = 0,
++	.gdclk_offs = 225,
++	.num_ce = 3,
++};
++
+ static struct fb_videomode e60_v110_mode = {
+ 	.name = "E60_V110",
+ 	.refresh = 50,
+@@ -1869,9 +1906,12 @@ static void epdc_program_settings(struct mxc_epdc_fb_data *fb_data)
+ 	 */
+ 	reg_val =
+ 	    ((epdc_mode->vscan_holdoff << EPDC_TCE_CTRL_VSCAN_HOLDOFF_OFFSET) &
+-	     EPDC_TCE_CTRL_VSCAN_HOLDOFF_MASK)
+-	    | EPDC_TCE_CTRL_PIXELS_PER_SDCLK_8
+-	    | EPDC_TCE_CTRL_SDDO_WIDTH_16BIT;
++	     EPDC_TCE_CTRL_VSCAN_HOLDOFF_MASK);
++	if (epdc_mode == &e60qu0_panel_mode)
++		reg_val |= EPDC_TCE_CTRL_PIXELS_PER_SDCLK_4; /* stock 8-bit bus */
++	else
++		reg_val |= EPDC_TCE_CTRL_PIXELS_PER_SDCLK_8 |
++			   EPDC_TCE_CTRL_SDDO_WIDTH_16BIT;
+ 	__raw_writel(reg_val, EPDC_TCE_CTRL);
+ 
+ 	/* EPDC_TCE_HSCAN */
+@@ -2205,15 +2245,25 @@ static void epdc_powerdown_clocks_locked(struct mxc_epdc_fb_data *fb_data)
+ static void epdc_update_temperature_locked(struct mxc_epdc_fb_data *fb_data)
+ {
+ 	int temperature, index, ret;
++	bool e60qu0 = fb_data->cur_mode == &e60qu0_panel_mode;
+ 
+-	if (!of_machine_is_compatible("ridi,e70q10") ||
++	if ((!e60qu0 && !of_machine_is_compatible("ridi,e70q10")) ||
+ 	    fb_data->temperature_override || !fb_data->trt_entries ||
+ 	    (fb_data->temperature_next_sample &&
+ 	     time_before(jiffies, fb_data->temperature_next_sample)))
+ 		return;
+ 
+-	ret = tps65185_read_temperature(fb_data->display_regulator,
+-					&temperature);
++	if (e60qu0) {
++#ifdef CONFIG_E60QU0_SY7636_LOGIC_PROBE
++		ret = e60qu0_sy7636_temperature(fb_data->display_regulator,
++						&temperature);
++#else
++		ret = -ENODEV;
++#endif
++	} else {
++		ret = tps65185_read_temperature(fb_data->display_regulator,
++						&temperature);
++	}
+ 	if (ret) {
+ 		/* Keep the last good index (initially 20C).
+ 		 * Back off errors to avoid stalling every update.
+@@ -2701,6 +2751,12 @@ static void epdc_init_sequence(struct mxc_epdc_fb_data *fb_data)
+ 	epdc_init_settings(fb_data);
+ 	fb_data->in_init = true;
+ 	epdc_powerup(fb_data);
++	if (fb_data->power_state != POWER_STATE_ON) {
++		fb_data->in_init = false;
++		return;
++	}
++	if (fb_data->cur_mode == &e60qu0_panel_mode)
++		epdc_set_temp(READ_ONCE(fb_data->temp_index));
+ 	draw_mode0(fb_data);
+ 	/* Force power down event */
+ 	fb_data->powering_down = true;
+@@ -5460,6 +5516,12 @@ static int __mxc_epdc_fb_send_update(
+ int mxc_epdc_fb_send_update(struct mxcfb_update_data *upd_data,
+ 				   struct fb_info *info)
+ {
++	struct mxc_epdc_fb_data *fb_data = info ? (void *)info : g_fb_data;
++
++	if (fb_data && fb_data->cur_mode == &e60qu0_panel_mode &&
++	    (!fb_data->e60qu0_runtime_probe || !fb_data->hw_ready ||
++	     atomic_inc_return(&fb_data->e60qu0_probe_updates) > 2))
++		return -EPERM;
+ 	return __mxc_epdc_fb_send_update(upd_data, info, false);
+ }
+ EXPORT_SYMBOL(mxc_epdc_fb_send_update);
+@@ -7163,11 +7225,19 @@ static void draw_mode0(struct mxc_epdc_fb_data *fb_data)
+ 
+ 	dev_dbg(fb_data->dev, "Mode0 update - Waiting for LUT to complete...\n");
+ 
++	if (fb_data->cur_mode == &e60qu0_panel_mode) {
++		dev_info(fb_data->dev, "E60QU0 Mode0 submitted\n");
++		msleep(20);
++	}
+ 	/* Will timeout after ~4-5 seconds */
+-
+ 	for (i = 0; i < 40; i++) {
+ 		if (!epdc_is_lut_active(0)) {
+-			dev_dbg(fb_data->dev, "Mode0 init complete\n");
++			if (fb_data->cur_mode == &e60qu0_panel_mode) {
++				fb_data->e60qu0_mode0_ok = true;
++				dev_info(fb_data->dev, "E60QU0 Mode0 LUT idle\n");
++			} else {
++				dev_dbg(fb_data->dev, "Mode0 init complete\n");
++			}
+ 			return;
+ 		}
+ 		msleep(100);
+@@ -7197,6 +7267,10 @@ static void mxc_epdc_fb_fw_handler(const struct firmware *fw,
+ 			rounded_pix_clk, target_pix_clk;
+ 
+ 	if (fw == NULL) {
++		if (fb_data->cur_mode == &e60qu0_panel_mode) {
++			dev_err(fb_data->dev, "ED060KH7C1 requires this unit's stock waveform\n");
++			return;
++		}
+ 		/* If default FW file load failed, we give up */
+ 		if (fb_data->fw_default_load)
+ 			return;
+@@ -7337,8 +7411,16 @@ static void mxc_epdc_fb_fw_handler(const struct firmware *fw,
+ 	clk_disable_unprepare(fb_data->epdc_clk_axi);
+ 	clk_disable_unprepare(fb_data->epdc_clk_pix);
+ 
+-	fb_data->hw_ready = true;
+ 	fb_data->hw_initializing = false;
++	if (fb_data->cur_mode == &e60qu0_panel_mode) {
++		if (fb_data->e60qu0_runtime_probe && fb_data->e60qu0_mode0_ok) {
++			fb_data->hw_ready = true;
++			dev_info(fb_data->dev, "E60QU0 runtime probe ready\n");
++		}
++		/* Skip the implicit full redraw; the test app submits two updates. */
++		return;
++	}
++	fb_data->hw_ready = true;
+ 
+ 	/*
+ 	 * send_update() validates framebuffer-space coordinates and rotates the
+@@ -7388,6 +7470,9 @@ static int mxc_epdc_fb_init_hw(struct fb_info *info)
+ 	if (!fb_data->cur_mode || !fb_data->cur_mode->vmode ||
+ 	    !fb_data->cur_mode->vmode->name)
+ 		return -EINVAL;
++	if (fb_data->cur_mode == &e60qu0_panel_mode &&
++	    xchg(&fb_data->e60qu0_mode0_requested, 1))
++		return -EPERM;
+ 
+ 	snprintf(fb_data->fw_str, sizeof(fb_data->fw_str),
+ 		 "imx/epdc/epdc_%s.fw",
+@@ -7677,6 +7762,15 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	unsigned long x_mem_size = 0;
+ 	u32 val;
+ 	int irq;
++	bool e60qu0 = of_machine_is_compatible("ridi,e60qu0");
++
++	/* Never drive an E60QU0 using dummy rails from a diagnostic DT. */
++	if (e60qu0 &&
++	    (!of_property_read_bool(pdev->dev.of_node, "ridi,mode0-only") ||
++	     !of_find_property(pdev->dev.of_node, "DISPLAY-supply", NULL) ||
++	     !of_find_property(pdev->dev.of_node, "VCOM-supply", NULL) ||
++	     !of_find_property(pdev->dev.of_node, "V3P3-supply", NULL)))
++		return -ENODEV;
+ 
+ 	fb_data = (struct mxc_epdc_fb_data *)framebuffer_alloc(
+ 			sizeof(struct mxc_epdc_fb_data), &pdev->dev);
+@@ -7718,6 +7812,9 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 		}
+ 
+ 	fb_data->dev = &pdev->dev;
++	fb_data->e60qu0_runtime_probe = e60qu0 &&
++		of_property_read_bool(pdev->dev.of_node, "ridi,runtime-probe");
++	atomic_set(&fb_data->e60qu0_probe_updates, 0);
+ 	fb_data->page_lifetime_diag =
+ 		of_machine_is_compatible("ridi,e70q10");
+ 	spin_lock_init(&fb_data->fb_page_lock);
+@@ -7729,11 +7826,12 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	 * ED078KH1, so use this board's first (ED078KH1) mode regardless of
+ 	 * that legacy command-line panel name.
+ 	 */
+-	if (of_machine_is_compatible("ridi,e70q10"))
++	if (e60qu0 || of_machine_is_compatible("ridi,e70q10"))
+ 		panel_str = NULL;
+ 
+-	/* Set default (first defined mode) before searching for a match */
+-	fb_data->cur_mode = &fb_data->pdata->epdc_mode[0];
++	/* Set default before searching for a match on unrecognized boards. */
++	fb_data->cur_mode = e60qu0 ? &e60qu0_panel_mode :
++				   &fb_data->pdata->epdc_mode[0];
+ 
+ 	if (panel_str)
+ 		for (i = 0; i < fb_data->pdata->num_modes; i++)
+@@ -7835,7 +7933,7 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	 * Start every framebuffer page as white so an early or missed update is
+ 	 * harmless on the E-Ink panel.
+ 	 */
+-	if (of_machine_is_compatible("ridi,e70q10"))
++	if (e60qu0 || of_machine_is_compatible("ridi,e70q10"))
+ 		memset(info->screen_base, 0xff, fb_data->map_size);
+ 
+ 	dev_dbg(&pdev->dev, "allocated at %p:0x%x\n", info->screen_base,
+@@ -7859,14 +7957,15 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	 * never discovers a landscape natural display and never has to apply a
+ 	 * framework/HWC rotation of its own.
+ 	 */
+-	if (of_machine_is_compatible("ridi,e70q10")) {
++	if (e60qu0 || of_machine_is_compatible("ridi,e70q10")) {
+ 		var_info->rotate = FB_ROTATE_CCW;
+ 		var_info->xres = vmode->yres;
+ 		var_info->yres = vmode->xres;
+ 		var_info->xres_virtual = xres_virt_rot;
+ 		var_info->yres_virtual = yres_virt_rot * fb_data->num_screens;
+ 		dev_info(&pdev->dev,
+-			 "E70Q10 portrait fb %ux%u virtual %ux%u rotate=%u; native EPDC %ux%u\n",
++			 "%s portrait fb %ux%u virtual %ux%u rotate=%u; native EPDC %ux%u\n",
++			 e60qu0 ? "E60QU0" : "E70Q10",
+ 			 var_info->xres, var_info->yres,
+ 			 var_info->xres_virtual, var_info->yres_virtual,
+ 			 var_info->rotate, vmode->xres, vmode->yres);
+@@ -8249,23 +8348,23 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	/* get pmic regulators */
+ 	fb_data->display_regulator = devm_regulator_get(&pdev->dev, "DISPLAY");
+ 	if (IS_ERR(fb_data->display_regulator)) {
+-		dev_err(&pdev->dev, "Unable to get display PMIC regulator."
+-			"err = 0x%x\n", (int)fb_data->display_regulator);
+-		ret = -ENODEV;
++		ret = PTR_ERR(fb_data->display_regulator);
++		if (ret != -EPROBE_DEFER)
++			dev_err(&pdev->dev, "Unable to get DISPLAY regulator: %d\n", ret);
+ 		goto out_dma_work_buf;
+ 	}
+ 	fb_data->vcom_regulator = devm_regulator_get(&pdev->dev, "VCOM");
+ 	if (IS_ERR(fb_data->vcom_regulator)) {
+-		dev_err(&pdev->dev, "Unable to get VCOM regulator."
+-			"err = 0x%x\n", (int)fb_data->vcom_regulator);
+-		ret = -ENODEV;
++		ret = PTR_ERR(fb_data->vcom_regulator);
++		if (ret != -EPROBE_DEFER)
++			dev_err(&pdev->dev, "Unable to get VCOM regulator: %d\n", ret);
+ 		goto out_dma_work_buf;
+ 	}
+ 	fb_data->v3p3_regulator = devm_regulator_get(&pdev->dev, "V3P3");
+ 	if (IS_ERR(fb_data->v3p3_regulator)) {
+-		dev_err(&pdev->dev, "Unable to get V3P3 regulator."
+-			"err = 0x%x\n", (int)fb_data->vcom_regulator);
+-		ret = -ENODEV;
++		ret = PTR_ERR(fb_data->v3p3_regulator);
++		if (ret != -EPROBE_DEFER)
++			dev_err(&pdev->dev, "Unable to get V3P3 regulator: %d\n", ret);
+ 		goto out_dma_work_buf;
+ 	}
+ 
+@@ -8386,6 +8485,8 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 	fb_data->wait_for_powerdown = false;
+ 	fb_data->updates_active = false;
+ 	fb_data->pwrdown_delay = 0;
++	if (fb_data->e60qu0_runtime_probe)
++		fb_data->pwrdown_delay = 100;
+ 	if (of_machine_is_compatible("ridi,e70q10"))
+ 		fb_data->pwrdown_delay = 20;
+ 	fb_data->ambient_temperature = DEFAULT_TEMP;
+@@ -8428,12 +8529,16 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+ 
+ 	pm_runtime_enable(fb_data->dev);
+ 
+-#ifdef DEFAULT_PANEL_HW_INIT
+-	ret = mxc_epdc_fb_init_hw((struct fb_info *)fb_data);
+-	if (ret) {
+-		dev_err(&pdev->dev, "Failed to initialize HW!\n");
+-	}
++#ifndef DEFAULT_PANEL_HW_INIT
++	if (e60qu0)
+ #endif
++	{
++		ret = mxc_epdc_fb_init_hw(info);
++		if (ret)
++			dev_err(&pdev->dev, "Failed to request initial waveform: %d\n", ret);
++		/* A missing waveform should leave a registered but inactive FB. */
++		ret = 0;
++	}
+ 
+ 	goto out;
+ 

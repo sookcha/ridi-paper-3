@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- E60QU0: RIDI Paper Pro device assets, patches and SD tools are not used. -->
+<manifest>
+  <remove-project name="ridi-paper-pro-android-device" />
+  <remove-project name="ridi-paper-pro-android-patches" />
+  <remove-project name="ridi-paper-pro-sd-tools" />
+</manifest>

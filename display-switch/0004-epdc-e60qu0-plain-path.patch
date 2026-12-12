@@ -1,0 +1,174 @@
+--- a/drivers/video/fbdev/mxc/mxc_epdc_fb.c	2026-12-12 07:22:59.861738601 +0000
++++ b/drivers/video/fbdev/mxc/mxc_epdc_fb.c	2026-12-12 07:23:52.730226697 +0000
+@@ -319,6 +319,7 @@ struct mxc_epdc_fb_data {
+ 	int e60qu0_mode0_requested;
+ 	bool e60qu0_runtime_probe;
+ 	bool e60qu0_android;	/* unlimited updates for the Android framework */
++	bool e60qu0_bus_high;	/* BUS_FREQ_HIGH pinned for PxP/EPDC DMA */
+ 	bool e60qu0_mode0_ok;
+ 	atomic_t e60qu0_probe_updates;
+ 	bool hw_ready;
+@@ -1075,6 +1076,22 @@ static struct imx_epdc_fb_mode e60qu0_pa
+ 	.num_ce = 3,
+ };
+ 
++/*
++ * E60QU0 (RIDI Paper 3) uses the plain NXP queue/merge path: none of the
++ * E70Q10 source snapshots, cleanup fences, sleep barriers or PxP PM probes.
++ */
++static inline bool epdc_is_e60qu0(const struct mxc_epdc_fb_data *fb_data)
++{
++	return fb_data && fb_data->cur_mode == &e60qu0_panel_mode;
++}
++
++/* EPDC registers may only be touched while both EPDC clocks are on. */
++static inline bool epdc_regs_live(const struct mxc_epdc_fb_data *fb_data)
++{
++	return fb_data->epdc_clocks_enabled &&
++		fb_data->power_state == POWER_STATE_ON;
++}
++
+ static struct fb_videomode e60_v110_mode = {
+ 	.name = "E60_V110",
+ 	.refresh = 50,
+@@ -2759,6 +2776,18 @@ static void epdc_init_sequence(struct mx
+ 	if (fb_data->cur_mode == &e60qu0_panel_mode)
+ 		epdc_set_temp(READ_ONCE(fb_data->temp_index));
+ 	draw_mode0(fb_data);
++	if (epdc_is_e60qu0(fb_data)) {
++		/*
++		 * Do not leave in_init set (it diverts every later EPDC IRQ into
++		 * the Mode0 branch) or Mode0 IRQs pending/enabled while the
++		 * clocks are gated below.
++		 */
++		epdc_lut_complete_intr(fb_data->rev, 0, false);
++		epdc_clear_lut_complete_irq(fb_data->rev, 0);
++		epdc_working_buf_intr(false);
++		epdc_clear_working_buf_irq();
++		fb_data->in_init = false;
++	}
+ 	/* Force power down event */
+ 	fb_data->powering_down = true;
+ 	epdc_powerdown(fb_data);
+@@ -3503,6 +3532,9 @@ static bool epdc_is_full_panel_gc16_clea
+ 		return false;
+ 
+ 	region = &upd->update_region;
++	/* Plain NXP semantics: a full GC16 is an ordinary queued update. */
++	if (epdc_is_e60qu0(fb_data))
++		return false;
+ 	return upd->update_mode == UPDATE_MODE_FULL &&
+ 		upd->waveform_mode == fb_data->wv_modes.mode_gc16 &&
+ 		region->left == 0 &&
+@@ -4215,6 +4247,21 @@ static int epdc_process_update(struct up
+ 		fb_data->pxp_conf.proc_data.lut_transform |= PXP_LUT_AA;
+ 
+ 
++	/*
++	 * E60QU0: power the EPDC (runtime PM -> BUS_FREQ_HIGH, clocks, rails)
++	 * before the PxP starts reading DDR, so busfreq never changes the DDR
++	 * frequency underneath an active PxP transfer.
++	 */
++	if (epdc_is_e60qu0(fb_data) &&
++	    ((fb_data->power_state == POWER_STATE_OFF) ||
++	     fb_data->powering_down)) {
++		epdc_powerup(fb_data);
++		if (fb_data->power_state != POWER_STATE_ON) {
++			mutex_unlock(&fb_data->pxp_mutex);
++			return -EIO;
++		}
++	}
++
+ 	/* The temp/alternate source is no longer the framebuffer page. */
+ 	ret = pxp_process_update(fb_data, src_width, src_height,
+ 		&pxp_upd_region,
+@@ -4695,6 +4742,16 @@ static void epdc_submit_work_func(struct
+ 			mutex_unlock(&fb_data->queue_mutex);
+ 			return;
+ 		}
++		/*
++		 * epdc_powerup() can fail (PMIC power-good, regulator error) and
++		 * leaves the EPDC clocks gated. Everything below reads/writes
++		 * EPDC registers; doing that with the clocks off stalls the bus.
++		 */
++		if (!ret && epdc_is_e60qu0(fb_data) && !epdc_regs_live(fb_data)) {
++			dev_err_ratelimited(fb_data->dev,
++				"EPDC not powered after PxP; dropping update\n");
++			ret = -EIO;
++		}
+ 		if (ret) {
+ 			dev_dbg(fb_data->dev, "PXP processing error.\n");
+ 			list_for_each_entry_safe(next_marker, temp_marker,
+@@ -5430,6 +5487,11 @@ static int __mxc_epdc_fb_send_update(
+ 	bool tagged_sleep_update =
+ 		!!(upd_data->flags & EPDC_FLAG_E70Q10_SLEEP_SCREEN);
+ 
++	/* E70Q10 sleep-screen tagging has no meaning on E60QU0. */
++	if (epdc_is_e60qu0(fb_data) &&
++	    (upd_data->flags & EPDC_E70Q10_SLEEP_TAG_MASK))
++		return -EINVAL;
++
+ 	if (tagged_sleep_update) {
+ 		sleep_sequence = EPDC_E70Q10_SLEEP_SEQUENCE(upd_data->flags);
+ 		if (!sleep_sequence)
+@@ -5809,6 +5871,8 @@ static int epdc_wait_for_hw_idle(struct
+ 		ret = epdc_hw_idle_locked(fb_data, allow_powering_down);
+ 		mutex_unlock(&fb_data->power_mutex);
+ 		mutex_unlock(&fb_data->queue_mutex);
++		if (!ret && epdc_is_e60qu0(fb_data))
++			return 0;	/* PxP idle is implied: pxp_mutex not held */
+ 		if (!ret) {
+ 			ret = epdc_sleep_barrier_pxp_snapshot(fb_data,
+ 							     local_pxp_regs);
+@@ -6126,7 +6190,9 @@ static int mxc_epdc_fb_ioctl(struct fb_i
+ 	case MXCFB_E70Q10_WAIT_SLEEP_BARRIER:
+ 		{
+ 			struct mxcfb_e70q10_sleep_barrier barrier;
+-			if (copy_from_user(&barrier, argp, sizeof(barrier)))
++			if (epdc_is_e60qu0(fb_data))
++				ret = -ENOTTY;
++			else if (copy_from_user(&barrier, argp, sizeof(barrier)))
+ 				ret = -EFAULT;
+ 			else
+ 				ret = epdc_e70q10_wait_sleep_barrier(fb_data,
+@@ -6474,6 +6540,9 @@ static irqreturn_t mxc_epdc_irq_handler(
+ 	struct mxc_epdc_fb_data *fb_data = dev_id;
+ 	u32 ints_fired, luts1_ints_fired, luts2_ints_fired;
+ 
++	/* A late/spurious EPDC IRQ after clock gating must not touch regs. */
++	if (epdc_is_e60qu0(fb_data) && !fb_data->epdc_clocks_enabled)
++		return IRQ_NONE;
+ 
+ 	/*
+ 	 * If we just completed one-time panel init, bypass
+@@ -6585,6 +6654,13 @@ static void epdc_intr_work_func(struct w
+ 	/* Protect access to buffer queues and to update HW */
+ 	mutex_lock(&fb_data->queue_mutex);
+ 
++	if (epdc_is_e60qu0(fb_data) && !fb_data->epdc_clocks_enabled) {
++		dev_warn_ratelimited(fb_data->dev,
++			"EPDC IRQ work with clocks gated; ignored\n");
++		mutex_unlock(&fb_data->queue_mutex);
++		return;
++	}
++
+ 	/* Capture EPDC status one time to limit exposure to race conditions */
+ 	epdc_luts_active = epdc_any_luts_active(fb_data->rev);
+ 	epdc_wb_busy = epdc_is_working_buffer_busy();
+@@ -7416,6 +7492,16 @@ static void mxc_epdc_fb_fw_handler(const
+ 	fb_data->hw_initializing = false;
+ 	if (fb_data->cur_mode == &e60qu0_panel_mode) {
+ 		if (fb_data->e60qu0_runtime_probe && fb_data->e60qu0_mode0_ok) {
++			/*
++			 * busfreq drops to 24 MHz DDR/AXI ~10 s after boot when no
++			 * device holds BUS_FREQ_HIGH, and this tree's PxP no longer
++			 * requests it. Keep the bus high for the Android display
++			 * while bringing it up (costs idle power; revisit later).
++			 */
++			if (fb_data->e60qu0_android && !fb_data->e60qu0_bus_high) {
++				request_bus_freq(BUS_FREQ_HIGH);
++				fb_data->e60qu0_bus_high = true;
++			}
+ 			fb_data->hw_ready = true;
+ 			dev_info(fb_data->dev, "E60QU0 %s ready\n",
+ 				 fb_data->e60qu0_android ? "Android display" : "runtime probe");

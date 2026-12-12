@@ -1,0 +1,49 @@
+diff -ruN a/display/hwcomposer_v10/hwcomposer.cpp b/display/hwcomposer_v10/hwcomposer.cpp
+--- a/display/hwcomposer_v10/hwcomposer.cpp	2026-12-12 07:27:26.183820876 +0000
++++ b/display/hwcomposer_v10/hwcomposer.cpp	2026-12-12 07:28:03.845459167 +0000
+@@ -267,6 +267,21 @@
+     hwc_get_framebuffer_info(dev);
+     hwc_get_display_type(dev);
+ 
++    /*
++     * The EPDC has no scan-out vsync and does not implement
++     * MXCFB_WAIT_FOR_VSYNC; performVSync() would fail and spin. Drive
++     * SurfaceFlinger from a timer at ro.ridi.epd.vsync_hz, the same rate
++     * gralloc reports as the fb refresh rate.
++     */
++    if (dev->mDisplayType == HWC_DISPLAY_EPDC) {
++        int hz = property_get_int32("ro.ridi.epd.vsync_hz", 30);
++        if (hz < 1 || hz > 60)
++            hz = 30;
++        dev->mVsyncPeriod = 1000000000LL / hz;
++        dev->mVsyncThread->setFakeVSync(true);
++        ALOGI("EPDC display: fake vsync at %d Hz", hz);
++    }
++
+     *device = &dev->device.common;
+     ALOGI("<%s,%d>", __FUNCTION__, __LINE__);
+ 
+diff -ruN a/display/hwcomposer_v10/hwc_vsync.cpp b/display/hwcomposer_v10/hwc_vsync.cpp
+--- a/display/hwcomposer_v10/hwc_vsync.cpp	2026-12-12 07:27:26.183767756 +0000
++++ b/display/hwcomposer_v10/hwc_vsync.cpp	2026-12-12 07:28:03.845528378 +0000
+@@ -92,7 +92,7 @@
+         err = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &spec, NULL);
+     } while (err<0 && errno == EINTR);
+ 
+-    if (err == 0) {
++    if (err == 0 && mCtx->mCallback != NULL) {
+         mCtx->mCallback->vsync(mCtx->mCallback, 0, next_vsync);
+     }
+ }
+@@ -105,7 +105,10 @@
+     int err = ioctl(mCtx->mFbFile,
+                     MXCFB_WAIT_FOR_VSYNC, crt);
+     if ( err < 0 ) {
+-        ALOGE("FBIO_WAITFORVSYNC error: %s\n", strerror(errno));
++        /* No hardware vsync on this fb: fall back to the timer instead of
++         * spinning on a failing ioctl. */
++        ALOGE("FBIO_WAITFORVSYNC error: %s; using fake vsync\n", strerror(errno));
++        mFakeVSync = true;
+         return;
+     }
+ 

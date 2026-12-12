@@ -1,0 +1,12 @@
+[submodule "sources/arm-linux-androideabi-4.9"]
+	path = sources/arm-linux-androideabi-4.9
+	url = https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9
+[submodule "sources/linux-ridipaper"]
+	path = sources/linux-ridipaper
+	url = https://github.com/ridi/linux-ridipaper.git
+[submodule "sources/ridi-paper-pro-linux-kernel"]
+	path = sources/ridi-paper-pro-linux-kernel
+	url = https://github.com/INO-33/ridi-paper-pro-linux-kernel.git
+[submodule "sources/uboot-ridipaper"]
+	path = sources/uboot-ridipaper
+	url = https://github.com/ridi/uboot-ridipaper.git

@@ -1,0 +1,46 @@
+import /init.freescale.usb.rc
+
+on fs
+    # Controller-qualified paths; do not fall back to internal eMMC.
+    mount_all /fstab.E60QU0 /system/etc/init /vendor/etc/init
+
+on boot
+    setprop sys.viewroot.hw false
+    setprop debug.egl.hw 0
+
+# WifiService starts this through ctl.start after the legacy HAL loads 8821cs.ko.
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+    -iwlan0 -Dnl80211 -c/data/misc/wifi/wpa_supplicant.conf \
+    -e/data/misc/wifi/entropy.bin -g@android:wpa_wlan0
+    socket wpa_wlan0 dgram 660 wifi wifi
+    class main
+    disabled
+    oneshot
+
+on boot
+    # Frontlight (LM3630A) and status LED, written by the lights HAL as system.
+    chown system system /sys/class/backlight/lm3630a_led/brightness
+    chmod 0664 /sys/class/backlight/lm3630a_led/brightness
+    chown system system /sys/class/backlight/lm3630a_led/color
+    chmod 0664 /sys/class/backlight/lm3630a_led/color
+    chown system system /sys/class/leds/ridi:green/brightness
+    chmod 0664 /sys/class/leds/ridi:green/brightness
+
+# Frontlight warmth chosen in Settings > Display > E-reader.
+on property:persist.sys.frontlight.color=*
+    write /sys/class/backlight/lm3630a_led/color ${persist.sys.frontlight.color}
+
+# CPU frequency tuning for the interactive governor (Paper Pro init.E70Q10.rc).
+on boot
+    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 996000
+    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 85
+    write /sys/devices/system/cpu/cpufreq/interactive/target_loads 80
+    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
+    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay 20000
+    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 80000
+    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1
+
+# Deep-sleep bring-up: stay awake until suspend has been tested by hand.
+# Remove this block to let Android sleep automatically with the screen off.
+on property:sys.boot_completed=1
+    write /sys/power/wake_lock e60qu0_bringup

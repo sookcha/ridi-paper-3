@@ -1,0 +1,50 @@
+diff --git a/su/Android.mk b/su/Android.mk
+index 92ad5e3..d837e09 100644
+--- a/su/Android.mk
++++ b/su/Android.mk
+@@ -10,4 +10,19 @@ LOCAL_MODULE:= su
+ LOCAL_MODULE_PATH := $(TARGET_OUT_OPTIONAL_EXECUTABLES)
+ LOCAL_MODULE_TAGS := debug
+ 
++ifeq ($(TARGET_DEVICE),e70q10)
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_STEM := ridi-su
++LOCAL_CFLAGS += -DRIDI_ROOT_TOGGLE
++endif
++
+ include $(BUILD_EXECUTABLE)
++
++ifeq ($(TARGET_DEVICE),e70q10)
++# Track the link as an installed output, including incremental stale-file cleanup.
++$(call symlink-file,$(LOCAL_INSTALLED_MODULE),/dev/ridi-root/su,$(TARGET_OUT_OPTIONAL_EXECUTABLES)/su)
++# A newly installed helper must also replace the previous real su file.
++$(TARGET_OUT_OPTIONAL_EXECUTABLES)/su: $(LOCAL_INSTALLED_MODULE)
++ALL_MODULES.su.INSTALLED += $(TARGET_OUT_OPTIONAL_EXECUTABLES)/su
++su: $(TARGET_OUT_OPTIONAL_EXECUTABLES)/su
++endif
+diff --git a/su/su.cpp b/su/su.cpp
+index ee1526e..650bfec 100644
+--- a/su/su.cpp
++++ b/su/su.cpp
+@@ -24,6 +24,9 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#ifdef RIDI_ROOT_TOGGLE
++#include <sys/system_properties.h>
++#endif
+ 
+ #include <private/android_filesystem_config.h>
+ 
+@@ -81,6 +84,11 @@ void extract_uidgids(const char* uidgids, uid_t* uid, gid_t* gid, gid_t* gids, i
+ }
+ 
+ int main(int argc, char** argv) {
++#ifdef RIDI_ROOT_TOGGLE
++    char root_access[PROP_VALUE_MAX] = {};
++    __system_property_get("persist.sys.ridi.root_access", root_access);
++    if (strcmp(root_access, "1") != 0) error(1, 0, "root access is disabled in developer options");
++#endif
+     uid_t current_uid = getuid();
+     if (current_uid != AID_ROOT && current_uid != AID_SHELL) error(1, 0, "not allowed");
+ 

@@ -1,0 +1,13 @@
+diff --git a/src/com/android/providers/downloads/DownloadStorageProvider.java b/src/com/android/providers/downloads/DownloadStorageProvider.java
+index bbcb06d..b8a3f05 100644
+--- a/src/com/android/providers/downloads/DownloadStorageProvider.java
++++ b/src/com/android/providers/downloads/DownloadStorageProvider.java
+@@ -476,6 +476,8 @@ public class DownloadStorageProvider extends FileSystemProvider {
+                     return;
+                 }
+                 extraFlags = Document.FLAG_SUPPORTS_RENAME;  // only successful is non-partial
++                // The request description may say "Downloading from ..."; it is not a status.
++                summary = null;
+                 break;
+             case DownloadManager.STATUS_PAUSED:
+                 summary = getContext().getString(R.string.download_queued);

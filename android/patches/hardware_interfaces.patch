@@ -1,0 +1,13 @@
+diff --git a/wifi/1.1/default/android.hardware.wifi@1.0-service.rc b/wifi/1.1/default/android.hardware.wifi@1.0-service.rc
+index 696b1f9..0651c4e 100644
+--- a/wifi/1.1/default/android.hardware.wifi@1.0-service.rc
++++ b/wifi/1.1/default/android.hardware.wifi@1.0-service.rc
+@@ -2,3 +2,8 @@ service wifi_hal_legacy /vendor/bin/hw/android.hardware.wifi@1.0-service
+     class hal
+     user wifi
+     group wifi gps
++    # E70Q10: the HAL loads 8189fs on Wi-Fi on and unloads it on Wi-Fi off, as
++    # stock 4.4 did, so the RTL8189FTV is unpowered while Wi-Fi is off.
++    # CAP_SYS_MODULE comes from the binary's file capabilities (fs_config.cpp).
++    # Do not add a "capabilities" line here: it shrinks the bounding set below
++    # the file caps (NET_ADMIN NET_RAW) and execve then fails with EPERM.

@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Diagnostic only: append to kernel/e60qu0-android.dtsi (or the generated
+ * imx6sl-e60qu0-ramprobe.dts) to keep the i.MX6SL bus at boot (high) rates.
+ * Without a busfreq platform device, request/release_bus_freq() are no-ops
+ * and busfreq-imx never drops DDR/AXI to 24 MHz ~10 s after boot.
+ * Runtime equivalent, no rebuild:  echo 0 > $(find /sys -path '*busfreq*' -name enable)
+ */
+/ {
+	soc {
+		busfreq {
+			status = "disabled";
+		};
+	};
+};

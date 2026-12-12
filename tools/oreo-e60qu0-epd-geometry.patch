@@ -1,0 +1,56 @@
+diff --git a/display/gralloc_v1/Android.mk b/display/gralloc_v1/Android.mk
+index 744e006..4e0f809 100644
+--- a/display/gralloc_v1/Android.mk
++++ b/display/gralloc_v1/Android.mk
+@@ -36,6 +36,9 @@ LOCAL_CFLAGS:= -DLOG_TAG=\"$(TARGET_BOARD_PLATFORM).gralloc\" -Wno-missing-field
+ # RGB565 page; optimize those full-frame comparisons for Cortex-A9.
+ LOCAL_ARM_MODE := arm
+ LOCAL_CFLAGS += -O2
++ifeq ($(RIDI_EPD_PANEL),e60qu0)
++LOCAL_CFLAGS += -DRIDI_EPD_E60QU0
++endif
+ ifeq ($(TARGET_USE_PAN_DISPLAY),true)
+ LOCAL_CFLAGS += -DUSE_PAN_DISPLAY=1
+ endif
+diff --git a/display/gralloc_v1/gralloc_priv.h b/display/gralloc_v1/gralloc_priv.h
+index 97d6b73..124cf9f 100644
+--- a/display/gralloc_v1/gralloc_priv.h
++++ b/display/gralloc_v1/gralloc_priv.h
+@@ -32,6 +32,15 @@
+ /*****************************************************************************/
+ 
+ enum {
++#ifdef RIDI_EPD_E60QU0
++    /* RIDI Paper 3 (E60QU0, ED060KH7C1): kernel fb0 1072x1448, stride
++     * ALIGN(1072, 32) = 1088; native EPDC 1448x1072. */
++    E70Q10_FB_WIDTH = 1072,
++    E70Q10_FB_HEIGHT = 1448,
++    E70Q10_FB_STRIDE = 1088,
++    E70Q10_EPDC_NATIVE_WIDTH = 1448,
++    E70Q10_EPDC_NATIVE_HEIGHT = 1072,
++#else
+     /* Android-visible rotated fb0: native portrait reader coordinates. */
+     E70Q10_FB_WIDTH = 1404,
+     E70Q10_FB_HEIGHT = 1872,
+@@ -39,6 +48,7 @@ enum {
+     /* EPDC timing remains native landscape inside the kernel driver. */
+     E70Q10_EPDC_NATIVE_WIDTH = 1872,
+     E70Q10_EPDC_NATIVE_HEIGHT = 1404,
++#endif
+     /*
+      * Do not use this as the actual page count. The real count is calculated
+      * from yres_virtual and smem_len at runtime.
+diff --git a/display/hwcomposer_v10/Android.mk b/display/hwcomposer_v10/Android.mk
+index 2c87800..b397e7a 100644
+--- a/display/hwcomposer_v10/Android.mk
++++ b/display/hwcomposer_v10/Android.mk
+@@ -45,6 +45,9 @@ LOCAL_CFLAGS:= -DLOG_TAG=\"hwcomposer\"
+ # HWC only validates and posts SurfaceFlinger's final fb0 target.
+ LOCAL_ARM_MODE := arm
+ LOCAL_CFLAGS += -O2
++ifeq ($(RIDI_EPD_PANEL),e60qu0)
++LOCAL_CFLAGS += -DRIDI_EPD_E60QU0
++endif
+ LOCAL_MODULE_TAGS := optional
+ include $(BUILD_SHARED_LIBRARY)
+ endif

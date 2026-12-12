@@ -1,0 +1,60 @@
+diff --git a/lib/blkid/probe.c b/lib/blkid/probe.c
+index fae74a7..7776589 100644
+--- a/lib/blkid/probe.c
++++ b/lib/blkid/probe.c
+@@ -1472,25 +1472,52 @@ static int probe_exfat(struct blkid_probe *probe, struct blkid_magic *id,
+ {
+     struct exfat_super_block *sb;
+     struct exfat_entry_label *label;
+-    uuid_t uuid;
++    char uuid[10]; /* "XXXX-XXXX" */
+     sb = (struct exfat_super_block *)buf;
+     if (!sb || !CLUSTER_SIZE(sb)) {
+         DBG(DEBUG_PROBE, printf("bad exfat superblock.\n"));
+         return errno ? - errno : 1;
+     }
+ 
++    /* E70Q10: the label is UTF-16LE with length in characters (max 11).
++     * The old code passed the raw bytes, so "RIDI_SD" became "R".
++     * Convert to UTF-8 (BMP only; exFAT labels have no surrogates here). */
+     label = find_exfat_entry_label(probe, sb);
+     if (label) {
+-        blkid_set_tag(probe->dev, "LABEL", label->name, label->length);
++        char name[11 * 3 + 1];
++        size_t n = 0;
++        int i, len = label->length > 11 ? 11 : label->length;
++
++        for (i = 0; i < len; i++) {
++            unsigned int c = label->name[2 * i] | (label->name[2 * i + 1] << 8);
++
++            if (c < 0x80) {
++                name[n++] = c;
++            } else if (c < 0x800) {
++                name[n++] = 0xc0 | (c >> 6);
++                name[n++] = 0x80 | (c & 0x3f);
++            } else {
++                name[n++] = 0xe0 | (c >> 12);
++                name[n++] = 0x80 | ((c >> 6) & 0x3f);
++                name[n++] = 0x80 | (c & 0x3f);
++            }
++        }
++        name[n] = 0;
++        blkid_set_tag(probe->dev, "LABEL", name, n);
+     } else {
+         blkid_set_tag(probe->dev, "LABEL", "disk", 4);
+     }
+ 
++    /* E70Q10: exFAT has a 32-bit serial, shown as "XXXX-XXXX" like vfat.
++     * The old code wrote this string into a 16-byte uuid_t and let
++     * set_uuid() unparse it as binary. That produced
++     * 46424245-2d46-...-<uninitialized bytes>, a different UUID on every
++     * probe, so vold's /storage/<uuid> path changed on every mount. */
+     snprintf(uuid, sizeof (uuid), "%02hhX%02hhX-%02hhX%02hhX",
+              sb->volume_serial[3], sb->volume_serial[2],
+              sb->volume_serial[1], sb->volume_serial[0]);
+ 
+-    set_uuid(probe->dev, uuid, 0);
++    blkid_set_tag(probe->dev, "UUID", uuid, strlen(uuid));
+ 
+     return 0;
+ }

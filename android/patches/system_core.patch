@@ -1,0 +1,136 @@
+diff --git a/adb/Android.mk b/adb/Android.mk
+index 6ed01fa..c1f1f66 100644
+--- a/adb/Android.mk
++++ b/adb/Android.mk
+@@ -357,6 +357,11 @@ LOCAL_CFLAGS += -DALLOW_ADBD_DISABLE_VERITY=1
+ LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
+ endif
+ 
++ifeq ($(TARGET_DEVICE):$(TARGET_BUILD_VARIANT),e70q10:user)
++# Keep authenticated ADB and verity restrictions; only optional root is enabled.
++LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
++endif
++
+ LOCAL_MODULE := adbd
+ 
+ LOCAL_FORCE_STATIC_EXECUTABLE := true
+diff --git a/adb/daemon/main.cpp b/adb/daemon/main.cpp
+index 1c94298..673e18a 100644
+--- a/adb/daemon/main.cpp
++++ b/adb/daemon/main.cpp
+@@ -51,7 +51,9 @@ static const char* root_seclabel = nullptr;
+ 
+ static void drop_capabilities_bounding_set_if_needed(struct minijail *j) {
+ #if defined(ALLOW_ADBD_ROOT)
+-    if (__android_log_is_debuggable()) {
++    if (__android_log_is_debuggable()
++            || (android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++            && android::base::GetProperty("persist.sys.ridi.root_access", "0") == "1")) {
+         return;
+     }
+ #endif
+@@ -60,6 +62,11 @@ static void drop_capabilities_bounding_set_if_needed(struct minijail *j) {
+ 
+ static bool should_drop_privileges() {
+ #if defined(ALLOW_ADBD_ROOT)
++    if (android::base::GetBoolProperty("ro.ridi.root_toggle", false)) {
++        // Product-authorized optional root does not enable JDWP/global debugging.
++        return android::base::GetProperty("persist.sys.ridi.root_access", "0") != "1"
++                || android::base::GetProperty("service.adb.root", "") == "0";
++    }
+     // The properties that affect `adb root` and `adb unroot` are ro.secure and
+     // ro.debuggable. In this context the names don't make the expected behavior
+     // particularly obvious.
+diff --git a/adb/services.cpp b/adb/services.cpp
+index 9605e6e..8a7596f 100644
+--- a/adb/services.cpp
++++ b/adb/services.cpp
+@@ -73,11 +73,19 @@ static void service_bootstrap_func(void* x) {
+ #if !ADB_HOST
+ 
+ void restart_root_service(int fd, void *cookie) {
++    if (android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++            && android::base::GetProperty("persist.sys.ridi.root_access", "0") != "1") {
++        WriteFdExactly(fd, "root access is disabled in developer options\n");
++        adb_close(fd);
++        return;
++    }
+     if (getuid() == 0) {
+         WriteFdExactly(fd, "adbd is already running as root\n");
+         adb_close(fd);
+     } else {
+-        if (!__android_log_is_debuggable()) {
++        if (!__android_log_is_debuggable()
++                && !(android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++                && android::base::GetProperty("persist.sys.ridi.root_access", "0") == "1")) {
+             WriteFdExactly(fd, "adbd cannot run as root in production builds\n");
+             adb_close(fd);
+             return;
+diff --git a/libcutils/fs_config.cpp b/libcutils/fs_config.cpp
+index c39071c..4146cf2 100644
+--- a/libcutils/fs_config.cpp
++++ b/libcutils/fs_config.cpp
+@@ -167,6 +167,7 @@ static const struct fs_path_config android_files[] = {
+     // are NOT included on user builds.
+     { 06755, AID_ROOT,      AID_ROOT,      0, "system/xbin/procmem" },
+     { 04750, AID_ROOT,      AID_SHELL,     0, "system/xbin/su" },
++    { 04750, AID_ROOT,      AID_SHELL,     0, "system/xbin/ridi-su" },
+ 
+     // the following files have enhanced capabilities and ARE included
+     // in user builds.
+@@ -196,8 +197,10 @@ static const struct fs_path_config android_files[] = {
+                                               "vendor/bin/hw/android.hardware.bluetooth@1.0-service" },
+ 
+     // Support wifi_hal_legacy administering a network interface.
++    // E70Q10: CAP_SYS_MODULE lets the HAL insmod/rmmod 8189fs on Wi-Fi on/off.
+     { 00755, AID_WIFI,      AID_WIFI,      CAP_MASK_LONG(CAP_NET_ADMIN) |
+-                                           CAP_MASK_LONG(CAP_NET_RAW),
++                                           CAP_MASK_LONG(CAP_NET_RAW) |
++                                           CAP_MASK_LONG(CAP_SYS_MODULE),
+                                               "vendor/bin/hw/android.hardware.wifi@1.0-service" },
+ 
+     // A non-privileged zygote that spawns isolated processes for web rendering.
+diff --git a/libpixelflinger/scanline.cpp b/libpixelflinger/scanline.cpp
+index c6cf5bf..c83ae18 100644
+--- a/libpixelflinger/scanline.cpp
++++ b/libpixelflinger/scanline.cpp
+@@ -18,6 +18,7 @@
+ #define LOG_TAG "pixelflinger"
+ 
+ #include <assert.h>
++#include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -2371,4 +2372,3 @@ void rect_memcpy(context_t* c, size_t yc)
+ }
+ // ----------------------------------------------------------------------------
+ }; // namespace android
+-
+diff --git a/libpixelflinger/trap.cpp b/libpixelflinger/trap.cpp
+index 234bfdd..abebcaa 100644
+--- a/libpixelflinger/trap.cpp
++++ b/libpixelflinger/trap.cpp
+@@ -740,8 +740,9 @@ triangle_sweep_edges( Edge*  left,
+     left->x  += left_xi * count;
+     right->x += right_xi * count;
+ 
+-	const int xmin = c->state.scissor.left;
+-	const int xmax = c->state.scissor.right;
++    const int xmin = max(int(c->state.scissor.left), 0);
++    const int xmax = min(int(c->state.scissor.right),
++                         int(c->state.buffers.color.width));
+     do {
+         // horizontal scissoring
+         const int32_t xl = max(left_x  >> TRI_ITERATORS_BITS, xmin);
+@@ -749,7 +750,9 @@ triangle_sweep_edges( Edge*  left,
+         left_x  += left_xi;
+         right_x += right_xi;
+         // invoke the scanline rasterizer
+-        if (ggl_likely(xl < xr)) {
++        const int32_t y = c->iterators.y;
++        if (ggl_likely(xl < xr && y >= 0 &&
++                       uint32_t(y) < c->state.buffers.color.height)) {
+             c->iterators.xl = xl;
+             c->iterators.xr = xr;
+             c->scanline(c);

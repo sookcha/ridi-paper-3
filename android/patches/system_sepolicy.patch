@@ -1,0 +1,318 @@
+diff --git a/Android.mk b/Android.mk
+index a61b252..77a09f4 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -1,5 +1,10 @@
+ LOCAL_PATH:= $(call my-dir)
+ 
++# E70Q10: with the developer root switch (target_ridi_user_root), the su domain
++# is permissive on user builds, as it is on userdebug. Only "su" is exempted
++# from the "no permissive domains on user builds" check below.
++RIDI_PERMISSIVE_SU := $(filter target_ridi_user_root=true,$(BOARD_SEPOLICY_M4DEFS))
++
+ # PLATFORM_SEPOLICY_VERSION is a number of the form "NN.m" with "NN" mapping to
+ # PLATFORM_SDK_VERSION and "m" as a minor number which allows for SELinux
+ # changes independent of PLATFORM_SDK_VERSION.  This value will be set to
+@@ -519,6 +524,7 @@ $(LOCAL_BUILT_MODULE): $(HOST_OUT_EXECUTABLES)/secilc $(HOST_OUT_EXECUTABLES)/se
+ 	@mkdir -p $(dir $@)
+ 	$(hide) $< -M true -G -c $(POLICYVERS) $(PRIVATE_CIL_FILES) -o $@.tmp -f /dev/null
+ 	$(hide) $(HOST_OUT_EXECUTABLES)/sepolicy-analyze $@.tmp permissive > $@.permissivedomains
++	$(if $(RIDI_PERMISSIVE_SU),$(hide) sed -i '/^su$$/d' $@.permissivedomains)
+ 	$(hide) if [ "$(TARGET_BUILD_VARIANT)" = "user" -a -s $@.permissivedomains ]; then \
+ 		echo "==========" 1>&2; \
+ 		echo "ERROR: permissive domains not allowed in user builds" 1>&2; \
+@@ -570,6 +576,7 @@ $(LOCAL_BUILT_MODULE): $(sepolicy.recovery.conf) $(HOST_OUT_EXECUTABLES)/checkpo
+ 	$(hide) $(CHECKPOLICY_ASAN_OPTIONS) $(HOST_OUT_EXECUTABLES)/checkpolicy -M -c \
+ 		$(POLICYVERS) -o $@.tmp $<
+ 	$(hide) $(HOST_OUT_EXECUTABLES)/sepolicy-analyze $@.tmp permissive > $@.permissivedomains
++	$(if $(RIDI_PERMISSIVE_SU),$(hide) sed -i '/^su$$/d' $@.permissivedomains)
+ 	$(hide) if [ "$(TARGET_BUILD_VARIANT)" = "user" -a -s $@.permissivedomains ]; then \
+ 		echo "==========" 1>&2; \
+ 		echo "ERROR: permissive domains not allowed in user builds" 1>&2; \
+@@ -1116,14 +1123,16 @@ $(plat_mac_perms_keys.tmp): $(call build_policy, keys.conf, $(PLAT_PRIVATE_POLIC
+ all_plat_mac_perms_files := $(call build_policy, mac_permissions.xml, $(PLAT_PRIVATE_POLICY))
+ 
+ # Should be synced with keys.conf.
+-all_plat_keys := platform media shared testkey
+-all_plat_keys := $(all_keys:%=$(dir $(DEFAULT_SYSTEM_DEV_CERTIFICATE))/%.x509.pem)
++all_plat_keys := $(addprefix $(dir $(DEFAULT_SYSTEM_DEV_CERTIFICATE)), \
++    platform.x509.pem media.x509.pem shared.x509.pem) \
++    $(DEFAULT_SYSTEM_DEV_CERTIFICATE).x509.pem
+ 
+ $(LOCAL_BUILT_MODULE): PRIVATE_MAC_PERMS_FILES := $(all_plat_mac_perms_files)
+ $(LOCAL_BUILT_MODULE): $(plat_mac_perms_keys.tmp) $(HOST_OUT_EXECUTABLES)/insertkeys.py \
+ $(all_plat_mac_perms_files) $(all_plat_keys)
+ 	@mkdir -p $(dir $@)
+ 	$(hide) DEFAULT_SYSTEM_DEV_CERTIFICATE="$(dir $(DEFAULT_SYSTEM_DEV_CERTIFICATE))" \
++		DEFAULT_SYSTEM_MAIN_CERTIFICATE="$(DEFAULT_SYSTEM_DEV_CERTIFICATE).x509.pem" \
+ 		$(HOST_OUT_EXECUTABLES)/insertkeys.py -t $(TARGET_BUILD_VARIANT) -c $(TOP) $< -o $@ $(PRIVATE_MAC_PERMS_FILES)
+ 
+ all_mac_perms_files :=
+diff --git a/private/adbd.te b/private/adbd.te
+index 52597eb..c6a3798 100644
+--- a/private/adbd.te
++++ b/private/adbd.te
+@@ -138,4 +138,6 @@ allow adbd rootfs:dir r_dir_perms;
+ # transitions to the shell domain (except when it crashes). In particular, we
+ # never want to see a transition from adbd to su (aka "adb root")
+ neverallow adbd { domain -crash_dump -shell }:process transition;
+-neverallow adbd { domain userdebug_or_eng(`-su') }:process dyntransition;
++neverallow adbd { domain userdebug_or_eng(`-su')
++  ifelse(target_ridi_user_root, `true', `-su')
++}:process dyntransition;
+diff --git a/private/keys.conf b/private/keys.conf
+index 7a307b5..ff1368b 100644
+--- a/private/keys.conf
++++ b/private/keys.conf
+@@ -17,9 +17,11 @@ ALL : $DEFAULT_SYSTEM_DEV_CERTIFICATE/media.x509.pem
+ [@SHARED]
+ ALL : $DEFAULT_SYSTEM_DEV_CERTIFICATE/shared.x509.pem
+ 
++# The main certificate may be named releasekey rather than testkey.
++# Android.mk supplies the selected PRODUCT_DEFAULT_DEV_CERTIFICATE with suffix.
+ # Example of ALL TARGET_BUILD_VARIANTS
+ [@RELEASE]
+-ENG       : $DEFAULT_SYSTEM_DEV_CERTIFICATE/testkey.x509.pem
+-USER      : $DEFAULT_SYSTEM_DEV_CERTIFICATE/testkey.x509.pem
+-USERDEBUG : $DEFAULT_SYSTEM_DEV_CERTIFICATE/testkey.x509.pem
++ENG       : $DEFAULT_SYSTEM_MAIN_CERTIFICATE
++USER      : $DEFAULT_SYSTEM_MAIN_CERTIFICATE
++USERDEBUG : $DEFAULT_SYSTEM_MAIN_CERTIFICATE
+ 
+diff --git a/private/property_contexts b/private/property_contexts
+index 4c27b35..71cf943 100644
+--- a/private/property_contexts
++++ b/private/property_contexts
+@@ -39,6 +39,8 @@ log.tag                 u:object_r:log_tag_prop:s0
+ log.tag.WifiHAL         u:object_r:wifi_log_prop:s0
+ security.perf_harden    u:object_r:shell_prop:s0
+ service.adb.root        u:object_r:shell_prop:s0
++persist.sys.ridi.root_access u:object_r:system_prop:s0
++sys.ridi.root_restart_adb u:object_r:system_prop:s0
+ service.adb.tcp.port    u:object_r:shell_prop:s0
+ 
+ persist.audio.          u:object_r:audio_prop:s0
+diff --git a/private/ridi_user_root.te b/private/ridi_user_root.te
+new file mode 100644
+index 0000000..5c85083
+--- /dev/null
++++ b/private/ridi_user_root.te
+@@ -0,0 +1,119 @@
++# Explicit opt-in for the physical RIDI user product only.
++# The guarded native su/adbd entry points require the developer root switch:
++# ridi-su refuses unless persist.sys.ridi.root_access=1 and the caller is
++# shell/root, and adbd only stays root (dyntransition to su) while it is on.
++ifelse(target_ridi_user_root, `true', `
++typeattribute su coredomain;
++typeattribute su mlstrustedsubject;
++domain_auto_trans(shell, su_exec, su)
++allow adbd self:process setcurrent;
++allow adbd su:process dyntransition;
++
++allow su self:capability { setuid setgid dac_override dac_read_search chown fowner kill };
++allow su self:capability2 syslog;
++allow su kernel:system syslog_read;
++allow su self:unix_stream_socket create_stream_socket_perms;
++allow su self:fifo_file rw_file_perms;
++allow su { adbd shell }:fd use;
++allow su { adbd shell }:unix_stream_socket rw_stream_socket_perms;
++allow su { adbd shell }:fifo_file rw_file_perms;
++allow su devpts:chr_file rw_file_perms;
++allow su functionfs:dir r_dir_perms;
++allow su functionfs:file rw_file_perms;
++allow su adb_keys_file:dir search;
++allow su adb_keys_file:file r_file_perms;
++allow su device:dir r_dir_perms;
++allow su graphics_device:chr_file r_file_perms;
++allow su ashmem_device:chr_file { rw_file_perms execute };
++allow su self:process execmem;
++
++allow su { su_exec shell_exec toolbox_exec logcat_exec zygote_exec system_file }:file { rx_file_perms execute_no_trans };
++allow su rootfs:dir r_dir_perms;
++allow su rootfs:lnk_file r_file_perms;
++allow su { system_file vendor_file }:dir r_dir_perms;
++allow su { system_file vendor_file }:file r_file_perms;
++allow su { system_file vendor_file }:lnk_file r_file_perms;
++allow su { storage_file mnt_user_file sdcard_type }:dir r_dir_perms;
++allow su { storage_file mnt_user_file sdcard_type }:lnk_file r_file_perms;
++allow su sdcard_type:file r_file_perms;
++allow su { system_data_file apk_data_file app_data_file system_app_data_file
++           media_rw_data_file shell_data_file anr_data_file }:dir r_dir_perms;
++allow su { system_data_file apk_data_file app_data_file system_app_data_file
++           media_rw_data_file anr_data_file }:file r_file_perms;
++allow su shell_data_file:dir create_dir_perms;
++allow su shell_data_file:file create_file_perms;
++# Java command-line tools (am/pm/settings) may use the cached boot image.
++allow su dalvikcache_data_file:dir r_dir_perms;
++allow su dalvikcache_data_file:file rx_file_perms;
++allow su dalvikcache_data_file:lnk_file r_file_perms;
++allow su { sysfs_type proc proc_cpuinfo proc_interrupts proc_meminfo proc_modules
++           proc_net proc_stat proc_timer proc_zoneinfo proc_uid_io_stats
++           proc_uid_cputime_showstat pstorefs }:dir r_dir_perms;
++allow su { sysfs_type proc proc_cpuinfo proc_interrupts proc_meminfo proc_modules
++           proc_net proc_stat proc_timer proc_zoneinfo proc_uid_io_stats
++           proc_uid_cputime_showstat pstorefs }:file r_file_perms;
++allow su { sysfs_type proc pstorefs }:lnk_file r_file_perms;
++get_prop(su, system_prop)
++get_prop(su, shell_prop)
++set_prop(su, shell_prop)
++set_prop(su, system_prop)
++read_logd(su)
++net_domain(su)
++binder_use(su)
++binder_call(su, { system_server appdomain surfaceflinger netd vold storaged logd })
++allow su { service_manager_type -incident_service -netd_service -installd_service
++           -dumpstate_service }:service_manager find;
++
++# Root-mode adbd runs here (--root_seclabel=u:r:su:s0). Mirror the adbd rules it
++# still needs: without ffs_prop it cannot publish sys.usb.ffs.ready, init never
++# binds the ADB function, and USB debugging disappears when root is switched on.
++set_prop(su, ffs_prop)
++set_prop(su, powerctl_prop)
++allow su { sdcard_type media_rw_data_file }:dir create_dir_perms;
++allow su { sdcard_type media_rw_data_file }:file create_file_perms;
++# Debuggable apps probe adbd's JDWP socket; only noise while adbd is root.
++dontaudit appdomain su:unix_stream_socket connectto;
++
++# E70Q10 (2026-11-30): root must not hit SELinux. A confined su kept failing
++# (ps/pidof on /proc/<pid>, devtools sockets, binder callbacks...), so su is
++# permissive like userdebug. Only su: every other domain stays enforcing, and
++# system/sepolicy/Android.mk exempts only "su" from the user-build check.
++permissive su;
++# Same audit silencing as the userdebug su domain (public/su.te).
++dontaudit su self:capability_class_set *;
++dontaudit su kernel:security *;
++dontaudit su kernel:system *;
++dontaudit su self:memprotect *;
++dontaudit su domain:process *;
++dontaudit su domain:fd *;
++dontaudit su domain:dir *;
++dontaudit su domain:lnk_file *;
++dontaudit su domain:{ fifo_file file } *;
++dontaudit su domain:socket_class_set *;
++dontaudit su domain:ipc_class_set *;
++dontaudit su domain:key *;
++dontaudit su fs_type:filesystem *;
++dontaudit su {fs_type dev_type file_type}:dir_file_class_set *;
++dontaudit su node_type:node *;
++dontaudit su node_type:{ tcp_socket udp_socket rawip_socket } *;
++dontaudit su netif_type:netif *;
++dontaudit su port_type:socket_class_set *;
++dontaudit su port_type:{ tcp_socket dccp_socket } *;
++dontaudit su domain:peer *;
++dontaudit su domain:binder *;
++dontaudit su property_type:property_service *;
++dontaudit su property_type:file *;
++dontaudit su service_manager_type:service_manager *;
++dontaudit su hwservice_manager_type:hwservice_manager *;
++dontaudit su vndservice_manager_type:service_manager *;
++dontaudit su servicemanager:service_manager list;
++dontaudit su hwservicemanager:hwservice_manager list;
++dontaudit su vndservicemanager:service_manager list;
++dontaudit su keystore:keystore_key *;
++dontaudit su domain:drmservice *;
++dontaudit su unlabeled:filesystem *;
++dontaudit su postinstall_file:filesystem *;
++# Apps cannot run ridi-su (shell/root uids only). Their root-detection probes
++# of /system/xbin/su stay denied, just not logged.
++dontaudit appdomain su_exec:lnk_file read;
++')
+diff --git a/private/system_server.te b/private/system_server.te
+index fb38e5d..f682f5b 100644
+--- a/private/system_server.te
++++ b/private/system_server.te
+@@ -17,7 +17,13 @@ allow system_server zygote_tmpfs:file read;
+ 
+ # For art.
+ allow system_server dalvikcache_data_file:dir r_dir_perms;
+-allow system_server dalvikcache_data_file:file r_file_perms;
++allow system_server dalvikcache_data_file:file { r_file_perms execute };
++
++userdebug_or_eng(`
++  # Report execution from the runtime-generated system-server cache.  Eng
++  # products that only preopt the boot image create this cache on first boot.
++  auditallow system_server dalvikcache_data_file:file execute;
++')
+ 
+ # When running system server under --invoke-with, we'll try to load the boot image under the
+ # system server domain, following links to the system partition.
+diff --git a/public/domain.te b/public/domain.te
+index 373ff3a..29ac207 100644
+--- a/public/domain.te
++++ b/public/domain.te
+@@ -355,6 +355,8 @@ neverallow {
+     -dumpstate
+     -shell
+     userdebug_or_eng(`-su')
++    ifelse(target_ridi_user_root, `true', `-su')
++    -system_server
+     -webview_zygote
+     -zygote
+ } {
+@@ -369,6 +371,7 @@ neverallow {
+     domain
+     -appdomain # for oemfs
+     -recovery # for /tmp/update_binary in tmpfs
++    ifelse(target_ridi_user_root, `true', `-su') # ART JIT cache (ashmem) for root Java tools
+ } { fs_type -rootfs }:file execute;
+ # Files from cache should never be executed
+ neverallow domain { cache_file cache_backup_file cache_private_backup_file cache_recovery_file }:file execute;
+@@ -806,7 +809,9 @@ neverallow * { file_type fs_type dev_type }:{ lnk_file fifo_file sock_file } mou
+ # Nobody should be able to execute su on user builds.
+ # On userdebug/eng builds, only dumpstate, shell, and
+ # su itself execute su.
+-neverallow { domain userdebug_or_eng(`-dumpstate -shell -su') } su_exec:file no_x_file_perms;
++neverallow { domain userdebug_or_eng(`-dumpstate -shell -su')
++  ifelse(target_ridi_user_root, `true', `-shell -su')
++} su_exec:file no_x_file_perms;
+ 
+ # Do not allow the introduction of new execmod rules. Text relocations
+ # and modification of executable pages are unsafe.
+@@ -865,6 +870,7 @@ neverallow {
+   -appdomain # finer-grained rules for appdomain are listed below
+   -system_server #populate com.android.providers.settings/databases/settings.db.
+   -installd # creation of app sandbox
++  ifelse(target_ridi_user_root, `true', `-su')
+ } system_app_data_file:dir_file_class_set { create unlink open };
+ neverallow {
+   isolated_app
+@@ -927,6 +933,7 @@ neverallow {
+   -init
+   -shell
+   -vold
++  ifelse(target_ridi_user_root, `true', `-su')
+ } shell_data_file:dir no_w_dir_perms;
+ 
+ neverallow {
+@@ -938,6 +945,7 @@ neverallow {
+   -installd
+   -system_server # why?
+   userdebug_or_eng(`-uncrypt')
++  ifelse(target_ridi_user_root, `true', `-su')
+ } shell_data_file:dir { open search };
+ 
+ # Same as above for /data/local/tmp files. We allow shell files
+@@ -949,6 +957,7 @@ neverallow {
+   -dumpstate
+   -installd
+   userdebug_or_eng(`-uncrypt')
++  ifelse(target_ridi_user_root, `true', `-su')
+ } shell_data_file:file open;
+ 
+ 
+diff --git a/public/hal_graphics_allocator.te b/public/hal_graphics_allocator.te
+index f56e8f6..c46434d 100644
+--- a/public/hal_graphics_allocator.te
++++ b/public/hal_graphics_allocator.te
+@@ -9,5 +9,11 @@ allow hal_graphics_allocator_client hal_graphics_mapper_hwservice:hwservice_mana
+ allow hal_graphics_allocator gpu_device:chr_file rw_file_perms;
+ allow hal_graphics_allocator ion_device:chr_file r_file_perms;
+ 
++# The legacy no-GPU framebuffer gralloc fallback is opened by the allocator
++# HAL.  Keep this at the public HAL attribute boundary, matching the composer
++# framebuffer contract, so API-versioned vendor policy resolves correctly.
++allow hal_graphics_allocator graphics_device:dir search;
++allow hal_graphics_allocator graphics_device:chr_file rw_file_perms;
++
+ # allow to run with real-time scheduling policy
+ allow hal_graphics_allocator self:capability sys_nice;

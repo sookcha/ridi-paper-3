@@ -1,0 +1,39 @@
+--- a/drivers/video/fbdev/mxc/mxc_epdc_fb.c
++++ b/drivers/video/fbdev/mxc/mxc_epdc_fb.c
+@@ -318,6 +318,7 @@
+ 	bool in_init;
+ 	int e60qu0_mode0_requested;
+ 	bool e60qu0_runtime_probe;
++	bool e60qu0_android;	/* unlimited updates for the Android framework */
+ 	bool e60qu0_mode0_ok;
+ 	atomic_t e60qu0_probe_updates;
+ 	bool hw_ready;
+@@ -5520,7 +5521,8 @@
+ 
+ 	if (fb_data && fb_data->cur_mode == &e60qu0_panel_mode &&
+ 	    (!fb_data->e60qu0_runtime_probe || !fb_data->hw_ready ||
+-	     atomic_inc_return(&fb_data->e60qu0_probe_updates) > 2))
++	     (!fb_data->e60qu0_android &&
++	      atomic_inc_return(&fb_data->e60qu0_probe_updates) > 2)))
+ 		return -EPERM;
+ 	return __mxc_epdc_fb_send_update(upd_data, info, false);
+ }
+@@ -7415,7 +7417,8 @@
+ 	if (fb_data->cur_mode == &e60qu0_panel_mode) {
+ 		if (fb_data->e60qu0_runtime_probe && fb_data->e60qu0_mode0_ok) {
+ 			fb_data->hw_ready = true;
+-			dev_info(fb_data->dev, "E60QU0 runtime probe ready\n");
++			dev_info(fb_data->dev, "E60QU0 %s ready\n",
++				 fb_data->e60qu0_android ? "Android display" : "runtime probe");
+ 		}
+ 		/* Skip the implicit full redraw; the test app submits two updates. */
+ 		return;
+@@ -7814,6 +7817,8 @@
+ 	fb_data->dev = &pdev->dev;
+ 	fb_data->e60qu0_runtime_probe = e60qu0 &&
+ 		of_property_read_bool(pdev->dev.of_node, "ridi,runtime-probe");
++	fb_data->e60qu0_android = fb_data->e60qu0_runtime_probe &&
++		of_property_read_bool(pdev->dev.of_node, "ridi,android-runtime");
+ 	atomic_set(&fb_data->e60qu0_probe_updates, 0);
+ 	fb_data->page_lifetime_diag =
+ 		of_machine_is_compatible("ridi,e70q10");

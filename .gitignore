@@ -1,0 +1,16 @@
+# Device backups and dumps (eMMC/boot backups, probes, configs from the reader).
+/stock/
+
+# Build outputs, images and card sets.
+/artifacts/
+
+# repo-tool checkout; rebuilt by tools/sync-android.sh.
+/android-oreo/
+
+# Host binaries extracted from Ubuntu packages; provenance is tracked.
+/host-compat/*/*
+!/host-compat/*/SOURCE.txt
+
+__pycache__/
+*.orig
+*.rej

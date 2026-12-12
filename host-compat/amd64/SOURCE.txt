@@ -1,0 +1,2 @@
+zip_3.0-15ubuntu3.1_amd64.deb 8b8ded4aebb0a446593878a9c4d4aea139e4d2e51e4fe193c4acf326d5d68a7f (resolute-security, InRelease signature verified)
+unzip_6.0-29ubuntu1_amd64.deb 1f6f2bdcde84641e89c9367a7a99d90e990efa3e487a8d625241c2f9c55db5f4 (resolute, InRelease signature verified)

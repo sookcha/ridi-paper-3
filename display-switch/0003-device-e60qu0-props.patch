@@ -1,0 +1,14 @@
+--- a/android-device/e60qu0/e60qu0_bringup.mk	2026-12-12 07:28:51.228260798 +0000
++++ b/android-device/e60qu0/e60qu0_bringup.mk	2026-12-12 07:28:51.237696915 +0000
+@@ -78,7 +78,10 @@
+     ro.opengles.version=65537 \
+     ro.ridi.eink_mode=true \
+     ro.ridi.epd.vsync_hz=15 \
++    ro.ridi.epd.mode_gc16=2 \
+     ro.radio.noril=yes
+-PRODUCT_DEFAULT_PROPERTY_OVERRIDES += persist.ridi.buffer_age_partial=1 \
++# Plain NXP gralloc_v1/hwcomposer_v10: buffer-age partial composition is
++# E70Q10-only (DisplayDevice gates it on ro.product.device=e70q10).
++PRODUCT_DEFAULT_PROPERTY_OVERRIDES += persist.ridi.epd.full_every=0 \
+     persist.enable_task_snapshots=false \
+     ro.adb.secure=0

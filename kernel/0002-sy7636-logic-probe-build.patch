@@ -1,0 +1,29 @@
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index 56e0e7b9..a959b8d1 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -4,6 +4,12 @@
+ 
+ menu "Misc devices"
+ 
++config E60QU0_SY7636_LOGIC_PROBE
++	bool "RIDI Paper 3 SY7636 logic-only diagnostics"
++	depends on I2C && OF && GPIOLIB
++	help
++	  Read panel PMIC status on the E60QU0 without enabling display rails.
++
+ config SENSORS_LIS3LV02D
+ 	tristate
+ 	depends on INPUT
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index c6ad0d9a..5d4b2652 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -2,6 +2,7 @@
+ # Makefile for misc devices that really don't fit anywhere else.
+ #
+ 
++obj-$(CONFIG_E60QU0_SY7636_LOGIC_PROBE) += sy7636-e60qu0-probe.o
+ obj-$(CONFIG_IBM_ASM)		+= ibmasm/
+ obj-$(CONFIG_AD525X_DPOT)	+= ad525x_dpot.o
+ obj-$(CONFIG_AD525X_DPOT_I2C)	+= ad525x_dpot-i2c.o

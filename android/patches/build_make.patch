@@ -1,0 +1,93 @@
+diff --git a/core/Makefile b/core/Makefile
+index a650565..6ea4fcb 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -167,6 +167,13 @@ BUILD_KEYS := test-keys
+ else
+ BUILD_KEYS := dev-keys
+ endif
++ifeq ($(TARGET_DEVICE):$(TARGET_BUILD_VARIANT),e70q10:user)
++ifeq ($(DEFAULT_SYSTEM_DEV_CERTIFICATE),build/target/product/security/testkey)
++$(error RIDI user builds require private release signing keys)
++endif
++# This product signs directly with the validated private keys in release.mk.
++BUILD_KEYS := release-keys
++endif
+ BUILD_VERSION_TAGS += $(BUILD_KEYS)
+ BUILD_VERSION_TAGS := $(subst $(space),$(comma),$(sort $(BUILD_VERSION_TAGS)))
+ 
+@@ -224,6 +231,11 @@ else
+   BUILD_DISPLAY_ID := $(build_desc)
+ endif
+ 
++# Allow a board to customize Settings without changing OTA build identity.
++ifneq ($(strip $(TARGET_BUILD_DISPLAY_ID)),)
++  BUILD_DISPLAY_ID := $(strip $(TARGET_BUILD_DISPLAY_ID))
++endif
++
+ # Accepts a whitespace separated list of product locales such as
+ # (en_US en_AU en_GB...) and returns the first locale in the list with
+ # underscores replaced with hyphens. In the example above, this will
+@@ -617,6 +629,12 @@ endif
+ endif
+ 
+ INTERNAL_KERNEL_CMDLINE := $(strip $(BOARD_KERNEL_CMDLINE) buildvariant=$(TARGET_BUILD_VARIANT) $(VERITY_KEYID))
++ifdef BOARD_BOOTLOADER_CMDLINE_LIMIT
++bootloader_cmdline_bytes := $(shell printf '%s' '$(INTERNAL_KERNEL_CMDLINE)' | wc -c)
++ifneq ($(shell test $(bootloader_cmdline_bytes) -le $(BOARD_BOOTLOADER_CMDLINE_LIMIT) && echo ok),ok)
++$(error Boot command line is $(bootloader_cmdline_bytes) bytes; board limit is $(BOARD_BOOTLOADER_CMDLINE_LIMIT). Shorten BOARD_KERNEL_CMDLINE before building boot.img)
++endif
++endif
+ ifdef INTERNAL_KERNEL_CMDLINE
+ INTERNAL_BOOTIMAGE_ARGS += --cmdline "$(INTERNAL_KERNEL_CMDLINE)"
+ endif
+@@ -1373,7 +1391,7 @@ KERNEL_CROSS_TOOLCHAIN := `pwd`/prebuilts/gcc/linux-x86/arm/arm-linux-androideab
+ KERNEL_IMAGE_NAME    := $(KERNEL_OUT)/arch/$(TARGET_ARCH)/boot/zImage
+ endif
+ KERNEL_CFLAGS := KCFLAGS=-mno-android
+-KERNEL_ENV := ARCH=$(TARGET_ARCH) CROSS_COMPILE=$(KERNEL_CROSS_TOOLCHAIN) LOADADDR=$(LOAD_KERNEL_ENTRY) $(KERNEL_CFLAGS)
++KERNEL_ENV := ARCH=$(TARGET_ARCH) CROSS_COMPILE=$(KERNEL_CROSS_TOOLCHAIN) LOADADDR=$(LOAD_KERNEL_ENTRY) HOSTCFLAGS=-fcommon $(KERNEL_CFLAGS)
+ HOST_PROCESSOR := $(shell cat /proc/cpuinfo | grep processor | wc -l)
+ INSTALLED_KERNEL_TARGET := $(KERNEL_OUT)/kernel_img
+ TARGET_PREBUILT_KERNEL := $(KERNEL_OUT)/kernel_img
+@@ -1465,6 +1483,24 @@ INTERNAL_SYSTEMIMAGE_FILES := $(filter $(TARGET_OUT)/%, \
+ 
+ FULL_SYSTEMIMAGE_DEPS := $(INTERNAL_SYSTEMIMAGE_FILES) $(INTERNAL_USERIMAGES_DEPS)
+ 
++# PACKAGE overrides exclude new installs, but do not remove files left by an
++# incremental build. PAPER must never package two providers for the same package.
++RIDI_LEGACY_APP_PRUNER :=
++RIDI_LEGACY_APP_PRUNE_FLAGS :=
++ifeq ($(TARGET_DEVICE),e70q10)
++RIDI_LEGACY_APP_PRUNE_FLAGS := \
++    $(if $(filter $(TARGET_OUT)/app/ridi_webview/%,$(INTERNAL_SYSTEMIMAGE_FILES)),--webview) \
++    $(if $(filter $(TARGET_OUT)/app/RidiPaperLauncher/%,$(INTERNAL_SYSTEMIMAGE_FILES)),--launcher)
++ifneq ($(strip $(RIDI_LEGACY_APP_PRUNE_FLAGS)),)
++RIDI_LEGACY_APP_PRUNER := device/ridi/e70q10/tools/prune_legacy_system_apps.py
++FULL_SYSTEMIMAGE_DEPS += $(RIDI_LEGACY_APP_PRUNER)
++endif
++endif
++
++define ridi-prune-legacy-system-apps
++$(if $(RIDI_LEGACY_APP_PRUNER),$(hide) python3 $(RIDI_LEGACY_APP_PRUNER) --system-dir "$(TARGET_OUT)" $(RIDI_LEGACY_APP_PRUNE_FLAGS))
++endef
++
+ # ASAN libraries in the system image - add dependency.
+ ASAN_IN_SYSTEM_INSTALLED := $(TARGET_OUT)/asan.tar.bz2
+ ifneq (,$(SANITIZE_TARGET))
+@@ -1484,6 +1520,7 @@ $(INSTALLED_FILES_FILE): $(FULL_SYSTEMIMAGE_DEPS) $(FILESLIST)
+ 	@echo Installed file list: $@
+ 	@mkdir -p $(dir $@)
+ 	@rm -f $@
++	$(call ridi-prune-legacy-system-apps)
+ 	$(hide) $(FILESLIST) $(TARGET_OUT) > $(@:.txt=.json)
+ 	$(hide) build/tools/fileslist_util.py -c $(@:.txt=.json) > $@
+ 
+@@ -1514,6 +1551,7 @@ endif
+ # $(1): output file
+ define build-systemimage-target
+   @echo "Target system fs image: $(1)"
++  $(call ridi-prune-legacy-system-apps)
+   $(call create-system-vendor-symlink)
+   @mkdir -p $(dir $(1)) $(systemimage_intermediates) && rm -rf $(systemimage_intermediates)/system_image_info.txt
+   $(call generate-userimage-prop-dictionary, $(systemimage_intermediates)/system_image_info.txt, \

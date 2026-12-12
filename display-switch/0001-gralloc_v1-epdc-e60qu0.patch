@@ -1,0 +1,206 @@
+diff -ruN a/display/gralloc_v1/framebuffer.cpp b/display/gralloc_v1/framebuffer.cpp
+--- a/display/gralloc_v1/framebuffer.cpp	2026-12-12 07:27:26.183496141 +0000
++++ b/display/gralloc_v1/framebuffer.cpp	2026-12-12 07:27:51.405378108 +0000
+@@ -33,6 +33,7 @@
+ 
+ #include <cutils/log.h>
+ #include <cutils/atomic.h>
++#include <cutils/properties.h>
+ 
+ #if HAVE_ANDROID_OS
+ #include <linux/fb.h>
+@@ -53,8 +54,10 @@
+ 
+ // numbers of buffers for page flipping
+ #define NUM_BUFFERS 3
+-#define EPDC_WAITTIME_MS 300000
++#define EPDC_WAITTIME_US 20000
+ #define EPDC_WAITCOUNT 10
++/* Raw EPDC waveform numbers; Netronix mode version 0x43 (ED060KH7C1). */
++#define EPDC_DEFAULT_MODE_GC16 2
+ #define FB_NAME_PATH "/sys/class/graphics/fb0/name"
+ #define EPDC_DISPLAY_STR "epdc"
+ 
+@@ -66,6 +69,8 @@
+ struct fb_context_t {
+     framebuffer_device_t  device;
+     bool epdc_display;
++    uint32_t posts;           /* frames posted so far */
++    int full_refresh_seq;     /* last sys.ridi.epd.full_refresh_seq seen */
+ };
+ 
+ static bool isEPDCDisplay()
+@@ -88,7 +93,7 @@
+ 
+ __u32 marker_val = 1;
+ static __u32 update_to_display(private_module_t* m, int left, int top, int width, int height,
+-        int wave_mode, int wait_for_complete, uint flags)
++        int wave_mode, int update_mode, int wait_for_complete, uint flags)
+ {
+ 	struct mxcfb_update_data upd_data;
+ 	struct mxcfb_update_marker_data upd_marker_data;
+@@ -96,7 +101,7 @@
+ 	int wait = wait_for_complete | (flags & EPDC_FLAG_TEST_COLLISION);
+ 	int max_retry = EPDC_WAITCOUNT;
+ 
+-	upd_data.update_mode = UPDATE_MODE_PARTIAL;
++	upd_data.update_mode = update_mode;
+ 	upd_data.waveform_mode = wave_mode;
+ 	upd_data.update_region.left = left;
+ 	upd_data.update_region.width = width;
+@@ -113,9 +118,15 @@
+ 
+ 	retval = ioctl(m->framebuffer->fd, MXCFB_SEND_UPDATE, &upd_data);
+ 	while (retval < 0) {
++		/* Only queue pressure is transient. EPERM (EPDC not ready or
++		 * blanked) and EINVAL never succeed on retry; don't stall SF. */
++		if (errno != ENOMEM && errno != EBUSY) {
++			ALOGE("MXCFB_SEND_UPDATE failed: %s", strerror(errno));
++			return 0;
++		}
+ 		/* We have limited memory available for updates, so wait and
+ 		 * then try again after some updates have completed */
+-		usleep(EPDC_WAITTIME_MS);
++		usleep(EPDC_WAITTIME_US);
+ 		retval = ioctl(m->framebuffer->fd, MXCFB_SEND_UPDATE, &upd_data);
+ 		if (--max_retry <= 0) {
+ 			ALOGE("Max retries exceeded\n");
+@@ -194,10 +205,29 @@
+         }
+ 
+         // Update EPDC with mode, and waveform setting
+-        if (ctx->epdc_display == true)
++        if (ctx->epdc_display == true) {
++            /*
++             * Full GC16 on the first frame, when SurfaceFlinger bumps
++             * sys.ridi.epd.full_refresh_seq (wake), and every
++             * persist.ridi.epd.full_every frames (0 = never); otherwise a
++             * partial AUTO update (PxP histogram picks DU/GC4/GC16).
++             * Waiting for completion keeps this page untouched until the
++             * EPDC has consumed it: the kernel has no source snapshot on
++             * E60QU0 and HWC1 has no release fence.
++             */
++            int seq = property_get_int32("sys.ridi.epd.full_refresh_seq", 0);
++            int every = property_get_int32("persist.ridi.epd.full_every", 0);
++            bool full = ctx->posts == 0 || seq != ctx->full_refresh_seq ||
++                    (every > 0 && ctx->posts % every == 0);
++            ctx->full_refresh_seq = seq;
++            ctx->posts++;
+             update_to_display(m, 0, 0,
+                     m->info.xres, m->info.yres,
+-                    WAVEFORM_MODE_AUTO, 1, 0);
++                    full ? property_get_int32("ro.ridi.epd.mode_gc16",
++                                              EPDC_DEFAULT_MODE_GC16)
++                         : WAVEFORM_MODE_AUTO,
++                    full ? UPDATE_MODE_FULL : UPDATE_MODE_PARTIAL, 1, 0);
++        }
+ 
+         m->currentBuffer = buffer;
+         
+@@ -314,8 +344,13 @@
+     }
+ 
+     //epdc panel have a variable refresh rate from 2~30HZ
+-    if(isEPDCDisplay())
+-        refreshRate = 30*1000;
++    if(isEPDCDisplay()) {
++        int hz = property_get_int32("ro.ridi.epd.vsync_hz", 30);
++        if (hz < 1 || hz > 60)
++            hz = 30;
++        /* Must match the HWC fake vsync so DispSync stays consistent. */
++        refreshRate = hz * 1000;
++    }
+ 
+     if (int(info.width) <= 0 || int(info.height) <= 0) {
+         // the driver doesn't return that information
+@@ -381,7 +416,20 @@
+     size_t fbSize = roundUpToPageSize(finfo.line_length * info.yres_virtual);
+     module->framebuffer = new private_handle_t(dup(fd), fbSize, 0);
+ 
+-    module->numBuffers = info.yres_virtual / info.yres;
++    /*
++     * The EPDC driver forces yres_virtual = ALIGN(yres, 128) * num_screens
++     * (E60QU0: 4608 = 3 x 1536). Use its page pitch so each page starts
++     * 4 KiB aligned where the kernel expects it; fall back to yres.
++     */
++    module->pageRows = info.yres;
++    if ((flags & PAGE_FLIP) || isEPDCDisplay()) {
++        uint32_t rows = info.yres_virtual / NUM_BUFFERS;
++        if (rows >= info.yres && rows * NUM_BUFFERS == info.yres_virtual)
++            module->pageRows = rows;
++    }
++    module->numBuffers = info.yres_virtual / module->pageRows;
++    if (module->numBuffers > NUM_BUFFERS)
++        module->numBuffers = NUM_BUFFERS;
+     module->bufferMask = 0;
+ 
+     void* vaddr = mmap(0, fbSize, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+@@ -390,7 +438,9 @@
+         return -errno;
+     }
+     module->framebuffer->base = intptr_t(vaddr);
+-    memset(vaddr, 0, fbSize);
++    /* White, not black: an E-Ink page posted before it is drawn stays
++     * on the panel. */
++    memset(vaddr, isEPDCDisplay() ? 0xff : 0, fbSize);
+     return 0;
+ }
+ 
+diff -ruN a/display/gralloc_v1/gralloc.cpp b/display/gralloc_v1/gralloc.cpp
+--- a/display/gralloc_v1/gralloc.cpp	2026-12-12 07:27:26.183565051 +0000
++++ b/display/gralloc_v1/gralloc.cpp	2026-12-12 07:27:51.405216131 +0000
+@@ -119,7 +119,7 @@
+ 
+     const uint32_t bufferMask = m->bufferMask;
+     const uint32_t numBuffers = m->numBuffers;
+-    const size_t bufferSize = m->finfo.line_length * m->info.yres;
++    const size_t bufferSize = m->finfo.line_length * m->pageRows;
+     if (numBuffers == 1) {
+         // If we have only one buffer, we never use page-flipping. Instead,
+         // we return a regular buffer which will be memcpy'ed to the main
+@@ -229,6 +229,23 @@
+ 
+     int err;
+     if (usage & GRALLOC_USAGE_HW_FB) {
++        /*
++         * Framebuffer targets must use the fb's real pitch: EPDC fb0 is
++         * 1072 px wide with line_length 2176 bytes (xres_virtual 1088).
++         * Reporting w-based stride (1072) skews every row in libagl.
++         */
++        private_module_t* m = reinterpret_cast<private_module_t*>(
++                dev->common.module);
++        pthread_mutex_lock(&m->lock);
++        err = mapFrameBufferLocked(m);
++        pthread_mutex_unlock(&m->lock);
++        if (err < 0)
++            return err;
++        if (m->finfo.line_length >= bpr) {
++            bpr = m->finfo.line_length;
++            size = bpr * h;
++            stride = bpr / bpp;
++        }
+         err = gralloc_alloc_framebuffer(dev, size, usage, pHandle);
+     } else {
+         err = gralloc_alloc_buffer(dev, size, usage, pHandle);
+@@ -253,7 +270,7 @@
+         // free this buffer
+         private_module_t* m = reinterpret_cast<private_module_t*>(
+                 dev->common.module);
+-        const size_t bufferSize = m->finfo.line_length * m->info.yres;
++        const size_t bufferSize = m->finfo.line_length * m->pageRows;
+         int index = (hnd->base - m->framebuffer->base) / bufferSize;
+         m->bufferMask &= ~(1<<index); 
+     } else { 
+diff -ruN a/display/gralloc_v1/gralloc_priv.h b/display/gralloc_v1/gralloc_priv.h
+--- a/display/gralloc_v1/gralloc_priv.h	2026-12-12 07:27:26.183594467 +0000
++++ b/display/gralloc_v1/gralloc_priv.h	2026-12-12 07:27:51.405113376 +0000
+@@ -51,6 +51,9 @@
+     float xdpi;
+     float ydpi;
+     float fps;
++    /* Rows between framebuffer pages; yres_virtual / numBuffers. EPDC fb
++     * pages are ALIGN(yres, 128) rows apart (E60QU0: 1536, not 1448). */
++    uint32_t pageRows;
+ };
+ 
+ /*****************************************************************************/

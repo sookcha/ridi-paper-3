@@ -1,0 +1,13 @@
+--- a/tools/jack-admin
++++ b/tools/jack-admin
+@@ -149,6 +149,10 @@
+ isServerRunning () {
+   RETRY_SESSION=3
+   DONE=1
++  # Jack writes server.pem on its first start. curl >= 7.84 rejects a missing
++  # --cacert file at option parse (exit 2) instead of trying to connect (exit 7),
++  # which would otherwise loop here and never launch the server.
++  [ -f "${JACK_HOME}/server.pem" ] || return 1
+   let DATE_TIMEOUT=$(date +%s)+$JACK_CONNECTION_TIMEOUT
+   while [ "$DONE" -ne 0 ]; do
+     HTTP_CODE=$(curl -f $JACK_EXTRA_CURL_OPTIONS \

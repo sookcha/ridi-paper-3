@@ -1,0 +1,36 @@
+diff --git a/drivers/video/backlight/lm3630a_bl.c b/drivers/video/backlight/lm3630a_bl.c
+index b6bddd22..03033043 100644
+--- a/drivers/video/backlight/lm3630a_bl.c
++++ b/drivers/video/backlight/lm3630a_bl.c
+@@ -57,6 +57,7 @@ struct lm3630a_chip {
+ 	struct pwm_device *pwmd;
+ 	struct mutex lock;
+ 	u8 color;
++	bool swap_color_banks;	/* E60QU0: colour weight goes to bank A */
+ 	u8 current_a;
+ 	u8 current_b;
+ };
+@@ -384,6 +385,14 @@ static int e70q10_frontlight_apply(struct lm3630a_chip *pchip,
+ 		level_b = DIV_ROUND_CLOSEST(brightness * pchip->color,
+ 					    E70Q10_MAX_COLOR);
+ 		level_a = brightness - level_b;
++		/*
++		 * The Paper 3 (E60QU0) wires its warm and cool strings to the
++		 * opposite banks from the E70Q10, so the same colour value would
++		 * run the slider backwards. Swap the bank roles, not the
++		 * per-bank current limits, which stay tied to the physical bank.
++		 */
++		if (pchip->swap_color_banks)
++			swap(level_a, level_b);
+ 
+ 		if (level_a) {
+ 			duty_a = e70q10_brightness_lut[level_a];
+@@ -571,6 +580,8 @@ static int lm3630a_probe(struct i2c_client *client,
+ 			    &pchip->current_a);
+ 	of_property_read_u8(client->dev.of_node, "ridi,current-b",
+ 			    &pchip->current_b);
++	pchip->swap_color_banks = of_property_read_bool(client->dev.of_node,
++						 "ridi,swap-color-banks");
+ 	if (pchip->current_a > 0x1f || pchip->current_b > 0x1f) {
+ 		dev_err(&client->dev,
+ 			"frontlight current exceeds LM3630A limit\n");

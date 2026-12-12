@@ -1,0 +1,392 @@
+diff --git a/libwifi_hal/Android.mk b/libwifi_hal/Android.mk
+index 1179a09..340a07a 100644
+--- a/libwifi_hal/Android.mk
++++ b/libwifi_hal/Android.mk
+@@ -83,6 +83,16 @@ LOCAL_SRC_FILES := wifi_hal_fallback.cpp
+ LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers
+ include $(BUILD_STATIC_LIBRARY)
+ 
++# Minimal cfg80211-only vendor HAL for RTL8189FS.
++# ============================================================
++include $(CLEAR_VARS)
++LOCAL_MODULE := libwifi-hal-rtl8189fs
++LOCAL_VENDOR_MODULE := true
++LOCAL_CFLAGS := $(wifi_hal_cflags)
++LOCAL_SRC_FILES := wifi_hal_rtl8189fs.cpp
++LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers
++include $(BUILD_STATIC_LIBRARY)
++
+ # Pick a vendor provided HAL implementation library.
+ # ============================================================
+ LIB_WIFI_HAL := libwifi-hal-fallback
+@@ -92,6 +102,8 @@ ifeq ($(BOARD_WLAN_DEVICE), bcmdhd)
+ else ifeq ($(BOARD_WLAN_DEVICE), qcwcn)
+   LIB_WIFI_HAL := libwifi-hal-qcom
+   VENDOR_LOCAL_SHARED_LIBRARIES := libcld80211
++else ifeq ($(BOARD_WLAN_DEVICE), rtl8189fs)
++  LIB_WIFI_HAL := libwifi-hal-rtl8189fs
+ else ifeq ($(BOARD_WLAN_DEVICE), mrvl)
+   # this is commented because none of the nexus devices
+   # that sport Marvell's wifi have support for HAL
+diff --git a/libwifi_hal/wifi_hal_common.cpp b/libwifi_hal/wifi_hal_common.cpp
+index 04e5925..e5467d5 100644
+--- a/libwifi_hal/wifi_hal_common.cpp
++++ b/libwifi_hal/wifi_hal_common.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <fcntl.h>
+ #include <stdlib.h>
++#include <sys/syscall.h>
+ #include <unistd.h>
+ 
+ #include <android-base/logging.h>
+@@ -51,17 +52,12 @@ static const char MODULE_FILE[] = "/proc/modules";
+ #endif
+ 
+ static int insmod(const char *filename, const char *args) {
+-  void *module;
+-  unsigned int size;
+-  int ret;
+-
+-  module = load_file(filename, &size);
+-  if (!module) return -1;
+-
+-  ret = init_module(module, size, args);
+-
+-  free(module);
+-
++  // E70Q10: finit_module, so SELinux checks module_load against the module
++  // file (vendor_file) rather than the HAL domain itself (neverallow).
++  int fd = TEMP_FAILURE_RETRY(open(filename, O_RDONLY | O_CLOEXEC));
++  if (fd < 0) return -1;
++  int ret = syscall(__NR_finit_module, fd, args, 0);
++  close(fd);
+   return ret;
+ }
+ 
+diff --git a/libwifi_hal/wifi_hal_rtl8189fs.cpp b/libwifi_hal/wifi_hal_rtl8189fs.cpp
+new file mode 100644
+index 0000000..26eefbf
+--- /dev/null
++++ b/libwifi_hal/wifi_hal_rtl8189fs.cpp
+@@ -0,0 +1,118 @@
++/*
++ * Minimal Android O legacy vendor HAL for cfg80211-only RTL8189FS devices.
++ *
++ * The Realtek driver and wpa_supplicant implement scanning and association
++ * through nl80211.  Android's HIDL Wi-Fi service still requires a legacy
++ * vendor HAL to provide a valid global handle and enumerate wlan0, even when
++ * none of the optional vendor commands (GScan, RTT, logger, etc.) exist.
++ */
++
++#include <pthread.h>
++#include <net/if.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "hardware_legacy/wifi_hal.h"
++
++struct wifi_interface_info {
++  char name[IFNAMSIZ];
++};
++
++struct wifi_info {
++  pthread_mutex_t lock;
++  pthread_cond_t stopped_cond;
++  bool stopped;
++  wifi_cleaned_up_handler cleaned_up_handler;
++  wifi_interface_info interface;
++  wifi_interface_handle interface_handle;
++};
++
++static wifi_error rtl_wifi_initialize(wifi_handle* handle) {
++  if (handle == nullptr) {
++    return WIFI_ERROR_INVALID_ARGS;
++  }
++
++  wifi_info* info = static_cast<wifi_info*>(calloc(1, sizeof(*info)));
++  if (info == nullptr) {
++    return WIFI_ERROR_OUT_OF_MEMORY;
++  }
++
++  pthread_mutex_init(&info->lock, nullptr);
++  pthread_cond_init(&info->stopped_cond, nullptr);
++  strlcpy(info->interface.name, "wlan0", sizeof(info->interface.name));
++  info->interface_handle = &info->interface;
++  *handle = info;
++  return WIFI_SUCCESS;
++}
++
++static void rtl_wifi_cleanup(wifi_handle handle,
++                             wifi_cleaned_up_handler handler) {
++  if (handle == nullptr) {
++    return;
++  }
++
++  pthread_mutex_lock(&handle->lock);
++  handle->cleaned_up_handler = handler;
++  handle->stopped = true;
++  pthread_cond_signal(&handle->stopped_cond);
++  pthread_mutex_unlock(&handle->lock);
++}
++
++static void rtl_wifi_event_loop(wifi_handle handle) {
++  if (handle == nullptr) {
++    return;
++  }
++
++  pthread_mutex_lock(&handle->lock);
++  while (!handle->stopped) {
++    pthread_cond_wait(&handle->stopped_cond, &handle->lock);
++  }
++  wifi_cleaned_up_handler handler = handle->cleaned_up_handler;
++  pthread_mutex_unlock(&handle->lock);
++
++  if (handler != nullptr) {
++    handler(handle);
++  }
++}
++
++static wifi_error rtl_wifi_get_ifaces(wifi_handle handle, int* num_ifaces,
++                                      wifi_interface_handle** ifaces) {
++  if (handle == nullptr || num_ifaces == nullptr || ifaces == nullptr) {
++    return WIFI_ERROR_INVALID_ARGS;
++  }
++  *num_ifaces = 1;
++  *ifaces = &handle->interface_handle;
++  return WIFI_SUCCESS;
++}
++
++static wifi_error rtl_wifi_get_iface_name(wifi_interface_handle iface,
++                                          char* name, size_t size) {
++  if (iface == nullptr || name == nullptr || size == 0) {
++    return WIFI_ERROR_INVALID_ARGS;
++  }
++  strlcpy(name, iface->name, size);
++  return WIFI_SUCCESS;
++}
++
++static wifi_error rtl_wifi_get_supported_feature_set(
++    wifi_interface_handle iface, feature_set* set) {
++  if (iface == nullptr || set == nullptr) {
++    return WIFI_ERROR_INVALID_ARGS;
++  }
++  *set = WIFI_FEATURE_INFRA;
++  return WIFI_SUCCESS;
++}
++
++wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
++  if (fn == nullptr) {
++    return WIFI_ERROR_INVALID_ARGS;
++  }
++
++  fn->wifi_initialize = rtl_wifi_initialize;
++  fn->wifi_cleanup = rtl_wifi_cleanup;
++  fn->wifi_event_loop = rtl_wifi_event_loop;
++  fn->wifi_get_ifaces = rtl_wifi_get_ifaces;
++  fn->wifi_get_iface_name = rtl_wifi_get_iface_name;
++  fn->wifi_get_supported_feature_set = rtl_wifi_get_supported_feature_set;
++  return WIFI_SUCCESS;
++}
+diff --git a/service/java/com/android/server/wifi/HalDeviceManager.java b/service/java/com/android/server/wifi/HalDeviceManager.java
+index d6009c7..dd57104 100644
+--- a/service/java/com/android/server/wifi/HalDeviceManager.java
++++ b/service/java/com/android/server/wifi/HalDeviceManager.java
+@@ -113,6 +113,10 @@ public class HalDeviceManager {
+      * Returns whether the vendor HAL is supported on this device or not.
+      */
+     public boolean isSupported() {
++        // WifiService can be constructed while hwservicemanager is still
++        // starting. Retry the service-manager acquisition instead of treating
++        // that one boot-time race as permanent lack of a vendor Wi-Fi HAL.
++        initIServiceManagerIfNecessary();
+         return isSupportedInternal();
+     }
+ 
+diff --git a/service/java/com/android/server/wifi/WifiConnectivityManager.java b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+index 344242a..b34d106 100644
+--- a/service/java/com/android/server/wifi/WifiConnectivityManager.java
++++ b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+@@ -30,6 +30,7 @@ import android.net.wifi.WifiScanner.PnoSettings;
+ import android.net.wifi.WifiScanner.ScanSettings;
+ import android.os.Handler;
+ import android.os.Looper;
++import android.os.SystemProperties;
+ import android.util.LocalLog;
+ import android.util.Log;
+ 
+@@ -145,6 +146,15 @@ public class WifiConnectivityManager {
+     private boolean mWifiEnabled = false;
+     private boolean mWifiConnectivityManagerEnabled = true;
+     private boolean mScreenOn = false;
++
++    /**
++     * E70Q10: no Wi-Fi scans of any kind while the screen is off. The RTL8189FS
++     * has no WoWLAN and drops the link on every suspend, so screen-off PNO (no HW
++     * PNO here: a software scan every ~30 s) and the 20 min watchdog only woke
++     * the reader to rescan. Turning the screen on scans immediately.
++     */
++    private final boolean mRidiNoSleepScan =
++            SystemProperties.getBoolean("ro.ridi.wifi.no_sleep_scan", false);
+     private int mWifiState = WIFI_STATE_UNKNOWN;
+     private boolean mUntrustedConnectionAllowed = false;
+     private int mScanRestartCount = 0;
+@@ -781,6 +791,10 @@ public class WifiConnectivityManager {
+ 
+     // Watchdog timer handler
+     private void watchdogHandler() {
++        if (mRidiNoSleepScan && !mScreenOn) {
++            localLog("watchdogHandler: screen off, no sleep scan");
++            return;
++        }
+         // Schedule the next timer and start a single scan if we are in disconnected state.
+         // Otherwise, the watchdog timer will be scheduled when entering disconnected
+         // state.
+@@ -939,6 +953,9 @@ public class WifiConnectivityManager {
+ 
+     // Set up watchdog timer
+     private void scheduleWatchdogTimer() {
++        if (mRidiNoSleepScan && !mScreenOn) {
++            return;
++        }
+         localLog("scheduleWatchdogTimer");
+ 
+         mAlarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+@@ -1012,6 +1029,8 @@ public class WifiConnectivityManager {
+ 
+         if (mScreenOn) {
+             startPeriodicScan(scanImmediately);
++        } else if (mRidiNoSleepScan) {
++            localLog("startConnectivityScan: screen off, no sleep scan");
+         } else {
+             if (mWifiState == WIFI_STATE_DISCONNECTED && !mPnoScanStarted) {
+                 startDisconnectedPnoScan();
+@@ -1036,6 +1055,9 @@ public class WifiConnectivityManager {
+         localLog("handleScreenStateChanged: screenOn=" + screenOn);
+ 
+         mScreenOn = screenOn;
++        if (mRidiNoSleepScan && !screenOn) {
++            mAlarmManager.cancel(mWatchdogListener);
++        }
+ 
+         mWifiNotificationController.handleScreenStateChanged(screenOn);
+ 
+diff --git a/service/java/com/android/server/wifi/WifiNative.java b/service/java/com/android/server/wifi/WifiNative.java
+index 973b659..d0ce670 100644
+--- a/service/java/com/android/server/wifi/WifiNative.java
++++ b/service/java/com/android/server/wifi/WifiNative.java
+@@ -280,6 +280,13 @@ public class WifiNative {
+      * @param turnOnVerbose Whether to turn on verbose logging or not.
+      */
+     public void setSupplicantLogLevel(boolean turnOnVerbose) {
++        // The init service may be running before its HIDL registration
++        // callback has supplied ISupplicant. Applying debug parameters in
++        // that window only produces a false failure; SupplicantStartingState
++        // applies the requested level again after SUP_CONNECTION_EVENT.
++        if (!mSupplicantStaIfaceHal.isInitializationComplete()) {
++            return;
++        }
+         mSupplicantStaIfaceHal.setLogLevel(turnOnVerbose);
+     }
+ 
+diff --git a/service/java/com/android/server/wifi/WifiStateMachine.java b/service/java/com/android/server/wifi/WifiStateMachine.java
+index 3649f8f..9915e21 100644
+--- a/service/java/com/android/server/wifi/WifiStateMachine.java
++++ b/service/java/com/android/server/wifi/WifiStateMachine.java
+@@ -91,6 +91,7 @@ import android.os.Messenger;
+ import android.os.PowerManager;
+ import android.os.Process;
+ import android.os.RemoteException;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.os.WorkSource;
+@@ -242,6 +243,15 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+ 
+     private boolean mScreenOn = false;
+ 
++    /**
++     * E70Q10: Wi-Fi power save (RTL8189FS LPS) only while the screen is off,
++     * and not when "슬립 중 Wi-Fi 끄기" turns the radio off for sleep anyway.
++     * Unset (AOSP): power save stays on outside DHCP.
++     */
++    private final boolean mRidiScreenOffPowerSave =
++            SystemProperties.getBoolean("ro.ridi.wifi.screen_off_ps", false);
++    private boolean mRidiSupplicantStarted = false;
++
+     private final String mInterfaceName;
+ 
+     private int mLastSignalLevel = -1;
+@@ -2756,8 +2766,25 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+         return sb.toString();
+     }
+ 
++    private boolean ridiPowerSaveWanted() {
++        if (!mRidiScreenOffPowerSave) return true;
++        if (mScreenOn) return false;
++        return Settings.System.getIntForUser(mContext.getContentResolver(),
++                "ridi_wifi_off_during_sleep", 1, UserHandle.USER_CURRENT) == 0;
++    }
++
++    private void ridiApplyPowerSave() {
++        // DHCP keeps power save off until handlePostDhcpSetup().
++        if (!mRidiScreenOffPowerSave || !mRidiSupplicantStarted
++                || (mSuspendOptNeedsDisabled & SUSPEND_DUE_TO_DHCP) != 0) {
++            return;
++        }
++        mWifiNative.setPowerSave(ridiPowerSaveWanted());
++    }
++
+     private void handleScreenStateChanged(boolean screenOn) {
+         mScreenOn = screenOn;
++        ridiApplyPowerSave();
+         if (mVerboseLoggingEnabled) {
+             logd(" handleScreenStateChanged Enter: screenOn=" + screenOn
+                     + " mUserWantsSuspendOpt=" + mUserWantsSuspendOpt
+@@ -3395,7 +3422,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+     void handlePostDhcpSetup() {
+         /* Restore power save and suspend optimizations */
+         setSuspendOptimizationsNative(SUSPEND_DUE_TO_DHCP, true);
+-        mWifiNative.setPowerSave(true);
++        mWifiNative.setPowerSave(ridiPowerSaveWanted());
+ 
+         p2pSendMessage(WifiP2pServiceImpl.BLOCK_DISCOVERY, WifiP2pServiceImpl.DISABLED);
+ 
+@@ -4191,7 +4218,6 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+                     if (mVerboseLoggingEnabled) log("Supplicant start successful");
+                     mWifiMonitor.startMonitoring(mInterfaceName, true);
+                     mWifiInjector.getWifiLastResortWatchdog().clearAllFailureCounts();
+-                    setSupplicantLogLevel();
+                     transitionTo(mSupplicantStartingState);
+                     break;
+                 case CMD_START_AP:
+@@ -4249,6 +4275,11 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+                 case WifiMonitor.SUP_CONNECTION_EVENT:
+                     if (mVerboseLoggingEnabled) log("Supplicant connection established");
+ 
++                    // ISupplicant is now registered. Calling this immediately
++                    // after ctl.start raced the HIDL registration and logged
++                    // "ISupplicant is null" without ever applying the level.
++                    setSupplicantLogLevel();
++
+                     mSupplicantRestartCount = 0;
+                     /* Reset the supplicant state to indicate the supplicant
+                      * state is not known at this time */
+@@ -4371,7 +4402,8 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+             mWifiNative.setSuspendOptimizations(mSuspendOptNeedsDisabled == 0
+                     && mUserWantsSuspendOpt.get());
+ 
+-            mWifiNative.setPowerSave(true);
++            mRidiSupplicantStarted = true;
++            mWifiNative.setPowerSave(ridiPowerSaveWanted());
+ 
+             if (mP2pSupported) {
+                 if (mOperationalMode == CONNECT_MODE) {
+@@ -4540,6 +4572,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+ 
+         @Override
+         public void exit() {
++            mRidiSupplicantStarted = false;
+             mWifiDiagnostics.stopLogging();
+ 
+             mIsRunning = false;
