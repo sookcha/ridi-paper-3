@@ -1,0 +1,2 @@
+# Development builds hold a wake lock after boot (init.E60QU0.rc).
+allow init self:capability2 block_suspend;

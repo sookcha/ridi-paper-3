@@ -1,0 +1,4 @@
+# Bluetooth audio: the A2DP audio module runs inside the audio HAL and talks
+# to the Bluetooth stack over its control/data sockets in /data/misc/bluedroid.
+allow hal_audio_default bluetooth_data_file:dir search;
+unix_socket_connect(hal_audio_default, bluetooth, bluetooth)

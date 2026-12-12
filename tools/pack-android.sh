@@ -30,5 +30,20 @@ elif grep -aEq 'ridi,(mode0-only|runtime-probe|test-single-refresh)' "$dtb"; the
     echo 'DTB enables a diagnostic panel test; rebuild with ANDROID=1.' >&2
     exit 2
 fi
-python3 "$root/tools/bootimg.py" "$1" --android --pack "$obj/arch/arm/boot/zImage" \
+# SELINUX=enforcing: test the policy on a development (eng) system.
+# EMMC=1: the image the stock bootloader boots from internal p1. Its own
+# bootargs come first; the kernel appends CONFIG_CMDLINE (hardware name).
+cmdline=()
+if [[ ${EMMC:-0} == 1 ]]; then
+    cmdline=(--cmdline 'rdinit=/init androidboot.hardware=E60QU0 loglevel=4')
+elif [[ ${SELINUX:-permissive} == enforcing ]]; then
+    cmdline=(--cmdline 'console=ttymxc0,115200 rdinit=/init androidboot.hardware=E60QU0 androidboot.selinux=enforcing androidboot.serialno=E60QU0RAMBOOT loglevel=7')
+fi
+python3 "$root/tools/bootimg.py" "$1" --android "${cmdline[@]}" --pack "$obj/arch/arm/boot/zImage" \
     "$dtb" "$ramdisk" "$2"
+if [[ ${EMMC:-0} == 1 ]]; then
+    # The stock bootloader reads p1 from sector 2048; the EPDC waveform
+    # starts at sector 14336, so the image must stay under 6 MiB.
+    size=$(stat -c %s "$2")
+    (( size <= 12288 * 512 )) || { echo "ABORT: $size bytes does not fit p1 before the waveform" >&2; rm -f "$2"; exit 1; }
+fi

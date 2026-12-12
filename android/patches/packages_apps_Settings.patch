@@ -50,6 +50,22 @@ index 5f7b639..d74078a 100644
          registerReceiver(mReceiver, new IntentFilter(Intent.ACTION_USER_UNLOCKED));
          maybeFinish();
      }
+diff --git a/src/com/android/settings/MasterClearConfirm.java b/src/com/android/settings/MasterClearConfirm.java
+index 39bf01a..d66c152 100644
+--- a/src/com/android/settings/MasterClearConfirm.java
++++ b/src/com/android/settings/MasterClearConfirm.java
+@@ -67,8 +67,9 @@ public class MasterClearConfirm extends OptionsMenuFragment {
+ 
+             final PersistentDataBlockManager pdbManager = (PersistentDataBlockManager)
+                     getActivity().getSystemService(Context.PERSISTENT_DATA_BLOCK_SERVICE);
+-            final OemLockManager oemLockManager = (OemLockManager)
+-                    getActivity().getSystemService(Context.OEM_LOCK_SERVICE);
++            // No oem_lock service without a persistent data block (E-Ink readers).
++            final OemLockManager oemLockManager = pdbManager == null ? null
++                    : (OemLockManager) getActivity().getSystemService(Context.OEM_LOCK_SERVICE);
+ 
+             if (pdbManager != null && !oemLockManager.isOemUnlockAllowed() &&
+                     Utils.isDeviceProvisioned(getActivity())) {
 diff --git a/src/com/android/settings/SettingsPreferenceFragment.java b/src/com/android/settings/SettingsPreferenceFragment.java
 index 5f22545..384464e 100644
 --- a/src/com/android/settings/SettingsPreferenceFragment.java
@@ -91,6 +107,49 @@ index 5f22545..384464e 100644
      @Override
      protected RecyclerView.Adapter onCreateAdapter(PreferenceScreen preferenceScreen) {
          mAdapter = new HighlightablePreferenceGroupAdapter(preferenceScreen);
+diff --git a/src/com/android/settings/development/DevelopmentSettings.java b/src/com/android/settings/development/DevelopmentSettings.java
+index 7d21a8e..1513ede 100644
+--- a/src/com/android/settings/development/DevelopmentSettings.java
++++ b/src/com/android/settings/development/DevelopmentSettings.java
+@@ -383,7 +383,10 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+         mBackupManager = IBackupManager.Stub.asInterface(
+                 ServiceManager.getService(Context.BACKUP_SERVICE));
+         mWebViewUpdateService = WebViewFactory.getUpdateService();
+-        mOemLockManager = (OemLockManager) getSystemService(Context.OEM_LOCK_SERVICE);
++        // Devices without a persistent data block or OEM-lock HAL (E-Ink readers)
++        // never publish oem_lock; asking for it anyway logs a fatal-on-eng WTF.
++        mOemLockManager = hasOemLockService()
++                ? (OemLockManager) getSystemService(Context.OEM_LOCK_SERVICE) : null;
+         mTelephonyManager = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
+ 
+         mUm = (UserManager) getSystemService(Context.USER_SERVICE);
+@@ -873,6 +876,11 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+     }
+ 
+     private void updatePasswordSummary() {
++        if (mBackupManager == null) {
++            // Backup service disabled on this device (E-Ink readers).
++            removePreference(mPassword);
++            return;
++        }
+         try {
+             if (mBackupManager.hasBackupPassword()) {
+                 mPassword.setSummary(R.string.local_backup_password_summary_change);
+@@ -1016,8 +1024,13 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+                 mOtaDisableAutomaticUpdate.isChecked() ? 0 : 1);
+     }
+ 
++    private static boolean hasOemLockService() {
++        return ServiceManager.checkService(Context.OEM_LOCK_SERVICE) != null;
++    }
++
+     private static boolean showEnableOemUnlockPreference(Context context) {
+-        return context.getSystemService(Context.OEM_LOCK_SERVICE) != null;
++        return hasOemLockService()
++                && context.getSystemService(Context.OEM_LOCK_SERVICE) != null;
+     }
+ 
+     private boolean enableOemUnlockPreference() {
 diff --git a/src/com/android/settings/wfd/WifiDisplaySettings.java b/src/com/android/settings/wfd/WifiDisplaySettings.java
 index 0d6b4dc..4cf6539 100755
 --- a/src/com/android/settings/wfd/WifiDisplaySettings.java

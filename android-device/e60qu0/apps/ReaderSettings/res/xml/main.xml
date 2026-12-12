@@ -2,6 +2,7 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/cat_connections">
         <Preference android:key="wifi" android:title="@string/wifi" />
+        <Preference android:key="bluetooth" android:title="@string/bluetooth" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/cat_display">
@@ -24,5 +25,7 @@
         <Preference android:key="about" android:title="@string/about" />
         <Preference android:key="advanced" android:title="@string/advanced"
             android:summary="@string/advanced_summary" />
+        <Preference android:key="recovery" android:title="@string/recovery"
+            android:summary="@string/recovery_summary" />
     </PreferenceCategory>
 </PreferenceScreen>

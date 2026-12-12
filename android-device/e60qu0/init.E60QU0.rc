@@ -40,7 +40,17 @@ on boot
     write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 80000
     write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1
 
-# Deep-sleep bring-up: stay awake until suspend has been tested by hand.
-# Remove this block to let Android sleep automatically with the screen off.
-on property:sys.boot_completed=1
+# Development builds stay awake (adb over USB survives screen-off); the user
+# build sleeps to RAM with the screen off.
+on property:sys.boot_completed=1 && property:ro.debuggable=1
     write /sys/power/wake_lock e60qu0_bringup
+
+# Bluetooth: the HAL (user bluetooth) opens the HCI UART and flips the rfkill
+# power switch (BT_DIS) itself.
+on boot
+    chown bluetooth bluetooth /dev/ttymxc1
+    chmod 0660 /dev/ttymxc1
+    chown bluetooth bluetooth /sys/class/rfkill/rfkill0/state
+    chmod 0660 /sys/class/rfkill/rfkill0/state
+    chown bluetooth bluetooth /sys/class/rfkill/rfkill0/type
+    mkdir /data/misc/bluedroid 0770 bluetooth bluetooth

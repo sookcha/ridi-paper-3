@@ -1,0 +1,8 @@
+# Internal eMMC (USDHC4, 219c000): the stock RIDI partition table, reused.
+# p1 boot (raw, loaded by the bootloader), p2 stock recovery, p8 stock /device:
+# none of those are touched. The microSD card stays free for books.
+/dev/block/platform/soc0/soc/2100000.aips-bus/219c000.usdhc/by-num/p6 /system ext4 ro,noload wait
+/dev/block/platform/soc0/soc/2100000.aips-bus/219c000.usdhc/by-num/p5 /vendor ext4 ro,noload wait
+/dev/block/platform/soc0/soc/2100000.aips-bus/219c000.usdhc/by-num/p4 /data ext4 noatime,nosuid,nodev,errors=remount-ro wait,check,formattable
+/dev/block/platform/soc0/soc/2100000.aips-bus/219c000.usdhc/by-num/p7 /cache ext4 noatime,nosuid,nodev wait,check,formattable
+/dev/block/platform/soc0/soc/2100000.aips-bus/219c000.usdhc/by-num/p9 /misc emmc defaults defaults

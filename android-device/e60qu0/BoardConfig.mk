@@ -21,7 +21,9 @@ WIFI_DRIVER_MODULE_NAME := "8821cs"
 WIFI_DRIVER_MODULE_ARG := "rtw_power_mgnt=0 rtw_ips_mode=0 rtw_drv_log_level=2"
 # gralloc/HWC framebuffer geometry: 1072x1448 portrait, stride 1088.
 RIDI_EPD_PANEL := e60qu0
-BOARD_HAVE_BLUETOOTH := false
+# RTL8821CS Bluetooth on UART2 (Realtek libbt-vendor, H5).
+BOARD_HAVE_BLUETOOTH := true
+BOARD_HAVE_BLUETOOTH_RTK := true
 BOARD_NOT_HAVE_MODEM := true
 BOARD_HAVE_IMX_CAMERA := false
 USE_CAMERA_STUB := true
@@ -37,12 +39,23 @@ NUM_FRAMEBUFFER_SURFACE_BUFFERS := 3
 TARGET_USE_PAN_DISPLAY := true
 SF_START_GRAPHICS_ALLOCATOR_SERVICE := true
 
+ifeq ($(TARGET_BUILD_VARIANT),user)
+# Internal eMMC: system in stock p6 (633340416 bytes), vendor in stock p5.
+BOARD_SYSTEMIMAGE_PARTITION_SIZE := 633339904
+BOARD_VENDORIMAGE_PARTITION_SIZE := 402644992
+else
+# Development microSD: p2 system, p3 vendor.
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 805306368
 BOARD_VENDORIMAGE_PARTITION_SIZE := 268435456
+endif
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 2147483648
 TARGET_COPY_OUT_VENDOR := vendor
 TARGET_BOARD_KERNEL_HEADERS := device/fsl/common/kernel-headers
 BOARD_SEPOLICY_DIRS := device/fsl/imx6/sepolicy
+BOARD_SEPOLICY_DIRS += device/ridi/e60qu0/sepolicy
 WITH_DEXPREOPT_BOOT_IMG_ONLY := true
 # RAM images are packed separately, using the Paper 3 legacy boot header.
+
+# Audio policy from XML (vendor/etc), with the Bluetooth A2DP module.
+USE_XML_AUDIO_POLICY_CONF := 1

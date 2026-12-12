@@ -323,10 +323,10 @@ index 4bbc0f86..9cd14349 100644
                  final int state = stateSet[j];
 diff --git a/core/java/android/view/RidiPageScroll.java b/core/java/android/view/RidiPageScroll.java
 new file mode 100644
-index 00000000..ccd15fb3
+index 00000000..a17cdcfe
 --- /dev/null
 +++ b/core/java/android/view/RidiPageScroll.java
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,303 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + * Licensed under the Apache License, Version 2.0.
@@ -544,6 +544,48 @@ index 00000000..ccd15fb3
 +                + "," + overlapPercent() + ");";
 +        // Runs once on release; no MOVE stream, JavaScript timer, or persistent page injection.
 +        web.evaluateJavascript(script, null);
++    }
++
++    /**
++     * Page Up / Page Down that no view consumed: turn the largest visible
++     * vertical scroll container that can move that way by one page.
++     */
++    static boolean turnPageForKey(View root, boolean forward) {
++        if (!ENABLED || root == null) return false;
++        final int direction = forward ? 1 : -1;
++        final View[] best = new View[1];
++        final int[] bestArea = new int[1];
++        findKeyTarget(root, direction, best, bestArea, new android.graphics.Rect());
++        if (!(best[0] instanceof ViewGroup)) return false;
++        RidiPageScroll pager = new RidiPageScroll((ViewGroup) best[0]);
++        // A WebView page turn looks for the scrolling element under this point.
++        pager.mDownX = best[0].getWidth() / 2f;
++        pager.mDownY = best[0].getHeight() / 2f;
++        pager.turnPage(false, direction);
++        return true;
++    }
++
++    private static void findKeyTarget(View view, int direction, View[] best, int[] bestArea,
++            android.graphics.Rect rect) {
++        if (view.getVisibility() != View.VISIBLE || !view.getGlobalVisibleRect(rect)) return;
++        if (supports(view) && view.canScrollVertically(direction)) {
++            int area = rect.width() * rect.height();
++            if (area > bestArea[0]) {
++                bestArea[0] = area;
++                best[0] = view;
++            }
++        }
++        if (view instanceof ViewGroup && !(view instanceof WebView)) {
++            ViewGroup group = (ViewGroup) view;
++            for (int i = 0; i < group.getChildCount(); i++) {
++                findKeyTarget(group.getChildAt(i), direction, best, bestArea, rect);
++            }
++        }
++    }
++
++    static boolean isPageKey(KeyEvent event) {
++        return ENABLED && (event.getKeyCode() == KeyEvent.KEYCODE_PAGE_UP
++                || event.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN);
 +    }
 +
 +    static int overlapPercent() {
@@ -1433,7 +1475,7 @@ index ecdfa3fc..2c054b19 100644
      public final void invalidateChild(View child, final Rect dirty) {
 diff --git a/core/java/android/view/ViewParentEink.java b/core/java/android/view/ViewParentEink.java
 new file mode 100644
-index 00000000..d5259625
+index 00000000..ba64eb6e
 --- /dev/null
 +++ b/core/java/android/view/ViewParentEink.java
 @@ -0,0 +1,35 @@
@@ -1473,7 +1515,7 @@ index 00000000..d5259625
 +    ViewParentEink invalidateChildInParent(int[] location, Rect dirty, int updateMode);
 +}
 diff --git a/core/java/android/view/ViewRootImpl.java b/core/java/android/view/ViewRootImpl.java
-index 7ace841d..29f50fd5 100644
+index 7ace841d..59db9225 100644
 --- a/core/java/android/view/ViewRootImpl.java
 +++ b/core/java/android/view/ViewRootImpl.java
 @@ -122,7 +122,7 @@ import java.util.concurrent.CountDownLatch;
@@ -1575,6 +1617,35 @@ index 7ace841d..29f50fd5 100644
              if (mAttachInfo.mThreadedRenderer != null && mAttachInfo.mThreadedRenderer.isEnabled()) {
                  // If accessibility focus moved, always invalidate the root.
                  boolean invalidateRoot = accessibilityFocusDirty || mInvalidateRootRequested;
+@@ -4734,6 +4789,16 @@ public final class ViewRootImpl implements ViewParent,
+                 return FINISH_NOT_HANDLED;
+             }
+ 
++            // E-Ink: a page key the app did not use turns the visible list or
++            // page. Held keys turn one page only; the release is consumed too.
++            if (RidiPageScroll.isPageKey(event)) {
++                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
++                    RidiPageScroll.turnPageForKey(mView,
++                            event.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN);
++                }
++                return FINISH_HANDLED;
++            }
++
+             int groupNavigationDirection = 0;
+ 
+             if (event.getAction() == KeyEvent.ACTION_DOWN
+@@ -5860,6 +5925,11 @@ public final class ViewRootImpl implements ViewParent,
+             return false;
+         }
+ 
++        // E-Ink page keys turn pages; they must not draw focus highlights.
++        if (RidiPageScroll.isPageKey(event)) {
++            return false;
++        }
++
+         // If the key can be used for keyboard navigation then leave touch mode
+         // and select a focused view if needed (in ensureTouchMode).
+         // When a new focused view is selected, we consume the navigation key because
 diff --git a/core/java/android/widget/AbsListView.java b/core/java/android/widget/AbsListView.java
 index 5476ab21..0ffe40e0 100644
 --- a/core/java/android/widget/AbsListView.java
@@ -2575,7 +2646,7 @@ index 36424067..f16884df 100644
  
      static sk_sp<Bitmap> allocateAshmemBitmap(SkBitmap* bitmap, sk_sp<SkColorTable> ctable);
 diff --git a/packages/SettingsProvider/res/values/defaults.xml b/packages/SettingsProvider/res/values/defaults.xml
-index e9dadc5f..f32ad484 100644
+index e9dadc5f..ea883510 100644
 --- a/packages/SettingsProvider/res/values/defaults.xml
 +++ b/packages/SettingsProvider/res/values/defaults.xml
 @@ -34,9 +34,13 @@
@@ -2592,8 +2663,16 @@ index e9dadc5f..f32ad484 100644
      <bool name="def_wifi_display_on">false</bool>
      <bool name="def_install_non_market_apps">false</bool>
      <bool name="def_package_verifier_enable">true</bool>
+@@ -187,4 +191,7 @@
+ 
+     <!--  default setting for Settings.System.END_BUTTON_BEHAVIOR : END_BUTTON_BEHAVIOR_SLEEP -->
+     <integer name="def_end_button_behavior">0x2</integer>
++
++    <!-- Default Settings.Global.ACTIVITY_MANAGER_CONSTANTS; empty keeps the framework defaults. -->
++    <string name="def_activity_manager_constants" translatable="false"></string>
+ </resources>
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
-index 06d00be8..47638c38 100644
+index 06d00be8..13bac8dc 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
 @@ -2527,6 +2527,22 @@ class DatabaseHelper extends SQLiteOpenHelper {
@@ -2619,6 +2698,32 @@ index 06d00be8..47638c38 100644
              // Enable or disable Cell Broadcast SMS
              loadSetting(stmt, Settings.Global.CDMA_CELL_BROADCAST_SMS,
                      RILConstants.CDMA_CELL_BROADCAST_SMS_DISABLED);
+@@ -2604,6 +2620,13 @@ class DatabaseHelper extends SQLiteOpenHelper {
+             loadSetting(stmt, Settings.Global.DEFAULT_INSTALL_LOCATION,
+                     PackageHelper.APP_INSTALL_AUTO);
+ 
++            // Device default for ActivityManager tuning (e.g. background app limit).
++            String amConstants = mContext.getResources().getString(
++                    R.string.def_activity_manager_constants);
++            if (!TextUtils.isEmpty(amConstants)) {
++                loadSetting(stmt, Settings.Global.ACTIVITY_MANAGER_CONSTANTS, amConstants);
++            }
++
+             // Set default cdma emergency tone
+             loadSetting(stmt, Settings.Global.EMERGENCY_TONE, 0);
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java b/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
+index 9f2dcd95..791b6bf8 100644
+--- a/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
++++ b/packages/SystemUI/src/com/android/systemui/SystemUIApplication.java
+@@ -90,6 +90,7 @@ public class SystemUIApplication extends Application implements SysUiServiceProv
+             LatencyTester.class,
+             GlobalActionsComponent.class,
+             RoundedCorners.class,
++            com.android.systemui.eink.ReaderSleepScreen.class,
+     };
+ 
+     /**
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
 index 65bfabd1..2e53f799 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
@@ -3036,7 +3141,7 @@ index a2fea493..aaa569c5 100644
              return false;
          }
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 7407fd4b..fe05b274 100644
+index 7407fd4b..6febe7fd 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -168,6 +168,7 @@ import android.os.IDeviceIdleController;
@@ -3347,7 +3452,21 @@ index 7407fd4b..fe05b274 100644
          // If screen is off then we treat the case where the keyguard is open but hidden
          // the same as if it were open and in front.
          // This will prevent any keys other than the power button from waking the screen
-@@ -6651,6 +6835,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5939,6 +6123,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         int result;
+         boolean isWakeKey = (policyFlags & WindowManagerPolicy.FLAG_WAKE) != 0
+                 || event.isWakeKey();
++        if (isWakeKey && !interactive && keyCode != KeyEvent.KEYCODE_POWER
++                && keyCode != KeyEvent.KEYCODE_WAKEUP
++                && SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            // E-Ink sleep screen: only the power button wakes the reader (the
++            // cover has its own lid path). Page and quick keys do nothing.
++            isWakeKey = false;
++        }
+         if (interactive || (isInjected && !isWakeKey)) {
+             // When the device is interactive or the key is injected pass the
+             // key to the application.
+@@ -6651,6 +6842,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          mGoingToSleep = false;
          mRequestedOrGoingToSleep = false;
  
@@ -3356,7 +3475,7 @@ index 7407fd4b..fe05b274 100644
          // We must get this work done here because the power manager will drop
          // the wake lock and let the system suspend once this function returns.
          synchronized (mLock) {
-@@ -6669,8 +6855,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6669,8 +6862,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -3371,7 +3490,7 @@ index 7407fd4b..fe05b274 100644
  
          // Since goToSleep performs these functions synchronously, we must
          // do the same here.  We cannot post this work to a handler because
-@@ -7061,6 +7253,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7061,6 +7260,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      @Override
      public int rotationForOrientationLw(int orientation, int lastRotation) {
@@ -3404,7 +3523,7 @@ index 7407fd4b..fe05b274 100644
          if (false) {
              Slog.v(TAG, "rotationForOrientationLw(orient="
                          + orientation + ", last=" + lastRotation
-@@ -7390,6 +7608,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7390,6 +7615,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      /** {@inheritDoc} */
      @Override
      public void showBootMessage(final CharSequence msg, final boolean always) {
@@ -3423,7 +3542,7 @@ index 7407fd4b..fe05b274 100644
          mHandler.post(new Runnable() {
              @Override public void run() {
                  if (mBootMsgDialog == null) {
-@@ -7562,12 +7792,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7562,12 +7799,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          updateRotation(true);
      }
  

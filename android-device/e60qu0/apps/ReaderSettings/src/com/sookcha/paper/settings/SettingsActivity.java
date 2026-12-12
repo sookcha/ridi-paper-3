@@ -35,6 +35,7 @@ public class SettingsActivity extends Activity {
 
     public static class MainFragment extends PreferenceFragment {
         private Preference mWifi;
+        private Preference mBluetooth;
         private Preference mFrontlight;
         private SwitchPreference mPageRefresh;
         private ListPreference mTimeout;
@@ -48,6 +49,8 @@ public class SettingsActivity extends Activity {
 
             mWifi = findPreference("wifi");
             mWifi.setIntent(new Intent(c, WifiActivity.class));
+            mBluetooth = findPreference("bluetooth");
+            mBluetooth.setIntent(new Intent(c, BluetoothActivity.class));
             mFrontlight = findPreference("frontlight");
             mFrontlight.setIntent(new Intent(c, FrontlightActivity.class));
             findPreference("language").setIntent(new Intent(c, LanguageActivity.class));
@@ -56,6 +59,15 @@ public class SettingsActivity extends Activity {
             findPreference("advanced").setIntent(new Intent(Intent.ACTION_MAIN)
                     .setComponent(new ComponentName("com.android.settings",
                             "com.android.settings.Settings")));
+
+            findPreference("recovery").setOnPreferenceClickListener(p -> {
+                new android.app.AlertDialog.Builder(c)
+                        .setTitle(R.string.recovery)
+                        .setMessage(R.string.recovery_confirm)
+                        .setPositiveButton(R.string.recovery_restart, (d, w) -> rebootToRecovery())
+                        .setNegativeButton(R.string.cancel, null).show();
+                return true;
+            });
 
             mPageRefresh = (SwitchPreference) findPreference("page_key_refresh");
             mPageRefresh.setOnPreferenceChangeListener((p, value) -> {
@@ -96,6 +108,7 @@ public class SettingsActivity extends Activity {
             Context c = getActivity();
             ContentResolver cr = c.getContentResolver();
             mWifi.setSummary(wifiSummary(c));
+            mBluetooth.setSummary(bluetoothSummary());
             int percent = Frontlight.percent(c);
             mFrontlight.setSummary(percent == 0 ? getString(R.string.frontlight_summary_off)
                     : getString(R.string.frontlight_summary, percent));
@@ -112,7 +125,31 @@ public class SettingsActivity extends Activity {
                     : getString(R.string.minutes, Math.max(1, ms / 60000)));
         }
 
-        private String wifiSummary(Context c) {
+        /** Sets the bootloader's "boot-recovery" flag in misc, then reboots. */
+        private void rebootToRecovery() {
+            try {
+                android.os.IRecoverySystem rs = android.os.IRecoverySystem.Stub.asInterface(
+                        android.os.ServiceManager.getService("recovery"));
+                rs.rebootRecoveryWithCommand("--show_text\n");
+            } catch (Exception e) {
+                android.widget.Toast.makeText(getActivity(), e.toString(),
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
+
+        private String bluetoothSummary() {
+            android.bluetooth.BluetoothAdapter bt =
+                    android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (bt == null || !bt.isEnabled()) return getString(R.string.bt_off);
+            for (android.bluetooth.BluetoothDevice d : bt.getBondedDevices()) {
+                if (d.isConnected()) {
+                    return getString(R.string.bt_on_connected, BluetoothActivity.name(d));
+                }
+            }
+            return getString(R.string.bt_on);
+        }
+
+                private String wifiSummary(Context c) {
             WifiManager wm = c.getSystemService(WifiManager.class);
             if (wm == null || !wm.isWifiEnabled()) return getString(R.string.wifi_off);
             WifiInfo info = wm.getConnectionInfo();

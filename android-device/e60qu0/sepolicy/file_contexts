@@ -1,0 +1,17 @@
+# Block devices by controller, so labels do not depend on mmcblk numbering.
+# Internal eMMC (USDHC4): the stock RIDI partition table, reused as is.
+#   p1 boot, p2 recovery (stock), p4 data, p5 vendor, p6 system, p7 cache,
+#   p8 /device (stock factory data, never touched), p9 misc.
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p1  u:object_r:boot_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p2  u:object_r:recovery_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p4  u:object_r:userdata_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p5  u:object_r:system_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p6  u:object_r:system_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p7  u:object_r:cache_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/219c000\.usdhc/by-num/p9  u:object_r:misc_block_device:s0
+# Development microSD (USDHC2): p2 system, p3 vendor, p4 data.
+/dev/block/platform/soc0/soc/2100000\.aips-bus/2194000\.usdhc/by-num/p2  u:object_r:system_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/2194000\.usdhc/by-num/p3  u:object_r:system_block_device:s0
+/dev/block/platform/soc0/soc/2100000\.aips-bus/2194000\.usdhc/by-num/p4  u:object_r:userdata_block_device:s0
+# Bluetooth HCI UART (RTL8821CS)
+/dev/ttymxc1                u:object_r:hci_attach_dev:s0

@@ -12,7 +12,7 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk)
 PRODUCT_NAME := e60qu0_bringup
 PRODUCT_DEVICE := e60qu0
 PRODUCT_BRAND := RIDI
-PRODUCT_MODEL := RIDI Paper 3 (bring-up)
+PRODUCT_MODEL := RIDI Paper 3
 PRODUCT_MANUFACTURER := RIDI
 PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_CONFIG := normal xhdpi
@@ -62,7 +62,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     device/ridi/e60qu0/init.E60QU0.rc:root/init.E60QU0.rc \
     device/fsl/imx6/etc/init.usb.rc:root/init.freescale.usb.rc \
-    device/ridi/e60qu0/fstab.E60QU0:root/fstab.E60QU0 \
     device/ridi/e60qu0/manifest.xml:vendor/manifest.xml \
     device/ridi/e60qu0/gpio-keys.kl:system/usr/keylayout/gpio-keys.kl \
     device/ridi/e60qu0/cyttsp5_mt.idc:system/usr/idc/cyttsp5_mt.idc \
@@ -73,8 +72,18 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.xml:system/etc/permissions/android.hardware.touchscreen.multitouch.xml \
     frameworks/native/data/etc/android.hardware.screen.portrait.xml:system/etc/permissions/android.hardware.screen.portrait.xml
 
+# USB device mode: starts Android's USB service (USB modes, MTP file transfer,
+# the "Allow USB debugging?" prompt). Settings crashes without it.
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:system/etc/permissions/android.hardware.usb.accessory.xml
+# Development builds start with adb; the locked user build starts with file
+# transfer only, and USB debugging stays off until enabled in Developer options.
+ifeq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_DEFAULT_PROPERTY_OVERRIDES += persist.sys.usb.config=mtp
+else
 PRODUCT_DEFAULT_PROPERTY_OVERRIDES += persist.sys.usb.config=adb
-PRODUCT_PROPERTY_OVERRIDES += ro.sf.lcd_density=320 debug.sf.nobootanimation=1
+endif
+PRODUCT_PROPERTY_OVERRIDES += ro.sf.lcd_density=320
 # E-Ink/no-GPU policy shared with the Paper Pro (RIDI framework patches).
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.config.low_ram=true \
@@ -94,3 +103,47 @@ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += persist.ridi.buffer_age_partial=1 \
 # RIDI E-Ink framework defaults (no lock screen, no animations, reader nav bar),
 # copied from the Paper Pro product overlay.
 DEVICE_PACKAGE_OVERLAYS += device/ridi/e60qu0/overlay
+
+# Boot animation: "Loading" and three moving dots (tools/make-bootanimation.py).
+PRODUCT_COPY_FILES += device/ridi/e60qu0/bootanimation.zip:system/media/bootanimation.zip
+
+# user: the internal eMMC install. eng/userdebug: the development microSD.
+ifeq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_COPY_FILES += device/ridi/e60qu0/fstab.emmc:root/fstab.E60QU0
+else
+PRODUCT_COPY_FILES += device/ridi/e60qu0/fstab.E60QU0:root/fstab.E60QU0
+endif
+
+# Bluetooth: RTL8821CS on UART2 (/dev/ttymxc1), power through rfkill (BT_DIS).
+PRODUCT_PACKAGES += \
+    Bluetooth \
+    libbt-vendor \
+    android.hardware.bluetooth@1.0-impl \
+    android.hardware.bluetooth@1.0-service
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:system/etc/permissions/android.hardware.bluetooth.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:system/etc/permissions/android.hardware.bluetooth_le.xml \
+    device/ridi/e60qu0/bluetooth/rtkbt.conf:vendor/etc/bluetooth/rtkbt.conf \
+    device/ridi/e60qu0/bluetooth/rtl8821cs_fw:vendor/firmware/rtl8821cs_fw \
+    device/ridi/e60qu0/bluetooth/rtl8821cs_config:vendor/firmware/rtl8821cs_config
+
+# Bluetooth audio (A2DP) through the null primary output's policy.
+PRODUCT_PACKAGES += \
+    audio.a2dp.default \
+    audio.r_submix.default
+PRODUCT_COPY_FILES += \
+    device/ridi/e60qu0/audio/audio_policy_configuration.xml:vendor/etc/audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/primary_audio_policy_configuration.xml:vendor/etc/primary_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/a2dp_audio_policy_configuration.xml:vendor/etc/a2dp_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:vendor/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:vendor/etc/audio_policy_volumes.xml \
+    frameworks/av/services/audiopolicy/config/default_volume_tables.xml:vendor/etc/default_volume_tables.xml
+
+# User builds are signed with private keys kept outside the source tree
+# (tools/build-oreo.sh sets RIDI_E60QU0_KEY_DIR); eng/userdebug use test keys.
+ifeq ($(TARGET_BUILD_VARIANT),user)
+ifeq ($(RIDI_E60QU0_KEY_DIR),)
+$(error user builds need RIDI_E60QU0_KEY_DIR (private release keys))
+endif
+PRODUCT_DEFAULT_DEV_CERTIFICATE := $(RIDI_E60QU0_KEY_DIR)/releasekey
+endif

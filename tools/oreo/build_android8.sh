@@ -75,7 +75,7 @@ case "${1:-check}" in
             echo "Adding vendorimage: apply system.img and vendor.img together"
         fi
         mkdir -p "$ANDROID_DATA"
-        product_out="$OUT_DIR/target/product/e70q10"
+        product_out="$ANDROID_PRODUCT_OUT"
         # Non-eng Android 8 shows "internal problem" when the system and vendor
         # fingerprints differ (Build.isBuildConsistent). The fingerprint embeds
         # the make start time and build.prop only regenerates when its deps
@@ -100,7 +100,7 @@ case "${1:-check}" in
             echo "Fingerprint: $system_fp"
         fi
         if (( want_system )) && [[ "$lunch_target" == e70q10_reference-user || "$lunch_target" == e70q10_minimal-user ]]; then
-            product_out="$OUT_DIR/target/product/e70q10"
+            product_out="$ANDROID_PRODUCT_OUT"
             python3 "$workspace/porting/e70q10/emmc-tool/signing_policy.py" \
                 --product "$product_out" --source "$source_tree" \
                 --certificate-dir "${RIDI_RELEASE_KEY_DIR:-$HOME/.local/share/ridi8-signing/keys}" \

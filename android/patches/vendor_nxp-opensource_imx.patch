@@ -235,7 +235,7 @@ index 0000000..9f5e653
 +
 +#endif /* E70Q10_EPDC_PIXEL_OPS_H */
 diff --git a/display/gralloc_v1/framebuffer.cpp b/display/gralloc_v1/framebuffer.cpp
-index a7430dd..ed65de8 100644
+index a7430dd..339cdce 100644
 --- a/display/gralloc_v1/framebuffer.cpp
 +++ b/display/gralloc_v1/framebuffer.cpp
 @@ -21,15 +21,22 @@
@@ -502,13 +502,24 @@ index a7430dd..ed65de8 100644
  	upd_data.waveform_mode = wave_mode;
  	upd_data.update_region.left = left;
  	upd_data.update_region.width = width;
-@@ -104,45 +302,77 @@ static __u32 update_to_display(private_module_t* m, int left, int top, int width
+@@ -104,45 +302,88 @@ static __u32 update_to_display(private_module_t* m, int left, int top, int width
  	upd_data.update_region.height = height;
  	upd_data.temp = TEMP_USE_AMBIENT;
  	upd_data.flags = flags;
 -
 +	if (out_marker != NULL)
 +		*out_marker = 0;
++#ifdef RIDI_EPD_E60QU0
++	/*
++	 * E60QU0 has no driver-side sleep barrier (the E70Q10 tag is rejected
++	 * with EINVAL). Send the sleep frame as an ordinary update and wait until
++	 * the panel has finished it; a successful return is the barrier.
++	 */
++	if (sleep_sequence != 0) {
++		sleep_sequence = 0;
++		wait = 1;
++	}
++#endif
 +	if (sleep_sequence != 0) {
 +		upd_data.flags |= EPDC_FLAG_E70Q10_SLEEP_SCREEN |
 +			((sleep_sequence << EPDC_E70Q10_SLEEP_SEQUENCE_SHIFT) &
@@ -598,7 +609,7 @@ index a7430dd..ed65de8 100644
  }
  
  /*****************************************************************************/
-@@ -157,18 +387,1561 @@ static int fb_setSwapInterval(struct framebuffer_device_t* dev,
+@@ -157,18 +398,1566 @@ static int fb_setSwapInterval(struct framebuffer_device_t* dev,
      return 0;
  }
  
@@ -667,10 +678,15 @@ index a7430dd..ed65de8 100644
 +        memcpy(barrier.markers, markers,
 +                marker_count * sizeof(barrier.markers[0]));
 +    int32_t result = 0;
++#ifndef RIDI_EPD_E60QU0
++    /* E60QU0: the sleep frame was already waited for in update_to_display. */
 +    if (ioctl(m->framebuffer->fd,
 +            MXCFB_E70Q10_WAIT_SLEEP_BARRIER, &barrier) < 0) {
 +        result = -errno;
 +    }
++#else
++    (void)m;
++#endif
 +    pthread_mutex_lock(&ctx->epdc_sleep_lock);
 +    if (__atomic_load_n(&ctx->epdc_sleep_submit_sequence,
 +                __ATOMIC_ACQUIRE) == sequence) {
@@ -2167,7 +2183,7 @@ index a7430dd..ed65de8 100644
      return 0;
  }
  
-@@ -179,49 +1952,69 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -179,49 +1968,69 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
  
      fb_context_t* ctx = (fb_context_t*)dev;
  
@@ -2271,7 +2287,7 @@ index a7430dd..ed65de8 100644
      }
      
      return 0;
-@@ -269,34 +2062,33 @@ int mapFrameBufferLocked(struct private_module_t* module)
+@@ -269,34 +2078,33 @@ int mapFrameBufferLocked(struct private_module_t* module)
      info.activate = FB_ACTIVATE_NOW;
  
      /*
@@ -2327,7 +2343,7 @@ index a7430dd..ed65de8 100644
      uint64_t  refreshQuotient =
      (
              uint64_t( info.upper_margin + info.lower_margin + info.yres + info.vsync_len)
-@@ -334,6 +2126,8 @@ int mapFrameBufferLocked(struct private_module_t* module)
+@@ -334,6 +2142,8 @@ int mapFrameBufferLocked(struct private_module_t* module)
              "yres         = %d px\n"
              "xres_virtual = %d px\n"
              "yres_virtual = %d px\n"
@@ -2336,7 +2352,7 @@ index a7430dd..ed65de8 100644
              "bpp          = %d\n"
              "r            = %2u:%u\n"
              "g            = %2u:%u\n"
-@@ -344,6 +2138,8 @@ int mapFrameBufferLocked(struct private_module_t* module)
+@@ -344,6 +2154,8 @@ int mapFrameBufferLocked(struct private_module_t* module)
              info.yres,
              info.xres_virtual,
              info.yres_virtual,
@@ -2345,7 +2361,7 @@ index a7430dd..ed65de8 100644
              info.bits_per_pixel,
              info.red.offset, info.red.length,
              info.green.offset, info.green.length,
-@@ -377,20 +2173,80 @@ int mapFrameBufferLocked(struct private_module_t* module)
+@@ -377,20 +2189,80 @@ int mapFrameBufferLocked(struct private_module_t* module)
       * map the framebuffer
       */
  
@@ -2436,7 +2452,7 @@ index a7430dd..ed65de8 100644
      return 0;
  }
  
-@@ -408,6 +2264,9 @@ static int fb_close(struct hw_device_t *dev)
+@@ -408,6 +2280,9 @@ static int fb_close(struct hw_device_t *dev)
  {
      fb_context_t* ctx = (fb_context_t*)dev;
      if (ctx) {
@@ -2446,7 +2462,7 @@ index a7430dd..ed65de8 100644
          free(ctx);
      }
      return 0;
-@@ -421,6 +2280,10 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -421,6 +2296,10 @@ int fb_device_open(hw_module_t const* module, const char* name,
          /* initialize our state here */
          fb_context_t *dev = (fb_context_t*)malloc(sizeof(*dev));
          memset(dev, 0, sizeof(*dev));
@@ -2457,7 +2473,7 @@ index a7430dd..ed65de8 100644
  
          /* initialize the procs */
          dev->device.common.tag = HARDWARE_DEVICE_TAG;
-@@ -429,7 +2292,13 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -429,7 +2308,13 @@ int fb_device_open(hw_module_t const* module, const char* name,
          dev->device.common.close = fb_close;
          dev->device.setSwapInterval = fb_setSwapInterval;
          dev->device.post            = fb_post;

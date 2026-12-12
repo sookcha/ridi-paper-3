@@ -19,6 +19,31 @@
 		reset-gpios = <&gpio5 0 GPIO_ACTIVE_LOW>, <&gpio4 1 GPIO_ACTIVE_LOW>;
 		post-power-on-delay-ms = <100>;
 	};
+
+	/* RTL8821CS Bluetooth enable: BT_DIS (KEY_ROW3 = GPIO3_31) high to run,
+	 * per the stock E60QUX (PCB 80) board file. Android's Bluetooth HAL
+	 * switches it through /sys/class/rfkill. */
+	bt_rfkill: bt-rfkill {
+		compatible = "rfkill-gpio";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_e60qu0_bt>;
+		type = "bluetooth";
+		shutdown-gpios = <&gpio3 31 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* RTL8821CS Bluetooth HCI on UART2 (ttymxc1) with RTS/CTS, set up exactly as
+ * the stock E60QU0 kernel: DTE mode with its pad selections (TXD on
+ * LCD_ENABLE, RXD on LCD_HSYNC, CTS on LCD_VSYNC, RTS on LCD_RESET). */
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_e60qu0_uart2>;
+	uart-has-rtscts;
+	fsl,dte-mode;
+	/* PIO, not SDMA: the 4.9 i.MX UART DMA receive path drops H5 frames. */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
 };
 
 &e60qu0_screen_pmic {
@@ -68,6 +93,21 @@
 			MX6SL_PAD_SD2_DAT7__GPIO5_IO00 0x1b0b0
 			MX6SL_PAD_KEY_ROW4__GPIO4_IO01 0x1b0b0
 			MX6SL_PAD_SD2_DAT5__GPIO4_IO31 0x1b0b0
+		>;
+	};
+
+	pinctrl_e60qu0_bt: e60qu0btgrp {
+		fsl,pins = <
+			MX6SL_PAD_KEY_ROW3__GPIO3_IO31 0x1b0b0
+		>;
+	};
+
+	pinctrl_e60qu0_uart2: e60qu0uart2grp {
+		fsl,pins = <
+			MX6SL_PAD_LCD_ENABLE__UART2_TX_DATA 0x1b0b1
+			MX6SL_PAD_LCD_HSYNC__UART2_RX_DATA 0x1b0b1
+			MX6SL_PAD_LCD_VSYNC__UART2_CTS_B 0x1b0b1
+			MX6SL_PAD_LCD_RESET__UART2_RTS_B 0x1b0b1
 		>;
 	};
 };
@@ -283,11 +323,9 @@
 
 /* ---- PM step 5 (kernel/pm/dts/e60qu0-pm-5-suspend.dtsi) ---- */
 / {
-	/* Stock: every button wakes (board-mx6sl_ntx.c:2489-2600). */
+	/* Only Power (and the cover, above) wakes from deep sleep; page and
+	 * quick keys must not end the sleep screen. */
 	gpio-keys {
-		quick { wakeup-source; };
-		page-up { wakeup-source; };
-		page-down { wakeup-source; };
 		power { wakeup-source; };
 	};
 };

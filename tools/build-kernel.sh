@@ -51,6 +51,7 @@ patches=("$root/kernel/0002-sy7636-logic-probe-build.patch")
 [[ -z ${DISPLAY_PROBE_BACKUP:-} || $android != 1 ]] || patches+=("$root/kernel/0004-epdc-e60qu0-plain-path.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0005-lm3630a-e60qu0-swap-color-banks.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0007-epdc-e60qu0-collision-mask.patch")
+[[ $android != 1 ]] || patches+=("$root/kernel/0008-rfkill-gpio-of-match.patch")
 # Debug only: EPDC collision stats and a state dump at each update timeout.
 [[ ${EPDC_DEBUG:-0} != 1 ]] || patches+=("$root/kernel/debug-epdc-timeout-dump.patch")
 for patch in "${patches[@]}"; do
@@ -86,6 +87,23 @@ if [[ $android == 1 ]]; then
         --enable SUSPEND --enable PM_SLEEP --enable PM_AUTOSLEEP \
         --enable PM_WAKELOCKS --set-val PM_WAKELOCKS_LIMIT 0 --disable PM_WAKELOCKS_GC \
         --enable PM_DEBUG --enable PM_SLEEP_DEBUG
+    # eMMC install: the stock bootloader loads the boot image from p1 (6 MiB,
+    # the EPDC waveform follows at sector 14336), so the kernel must be small.
+    # XZ, and no drivers for hardware this reader does not have.
+    "$kernel/scripts/config" --file "$out/.config" \
+        --disable KERNEL_GZIP --enable KERNEL_XZ \
+        --disable SOUND --disable BT --disable MEDIA_USB_SUPPORT --disable DRM \
+        --disable CAN --disable NFS_FS --disable INPUT_TABLET --disable INPUT_JOYSTICK \
+        --disable SCSI --disable USB_STORAGE --disable KALLSYMS_ALL --disable FTRACE \
+        --disable MAC80211 --disable MTD --disable USB_NET_DRIVERS \
+        --disable MEDIA_CAMERA_SUPPORT --disable MEDIA_RC_SUPPORT --disable V4L_PLATFORM_DRIVERS \
+        --disable MEDIA_SUBDRV_AUTOSELECT --disable F2FS_FS --disable UDF_FS --disable NTFS_FS \
+        --disable JFFS2_FS --disable UBIFS_FS
+    # The stock bootloader boots p1 with its own bootargs; extend them with what
+    # Android needs (fastboot boot passes these too; duplicates are harmless).
+    "$kernel/scripts/config" --file "$out/.config" --enable CMDLINE_EXTEND \
+        --disable CMDLINE_FROM_BOOTLOADER \
+        --set-str CMDLINE 'androidboot.hardware=E60QU0'
 else
     "$kernel/scripts/config" --file "$out/.config" --disable USB_CONFIGFS --enable USB_G_SERIAL
 fi

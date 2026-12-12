@@ -57,6 +57,7 @@ public class WifiActivity extends Activity {
     private WifiManager mWifi;
     private Switch mSwitch;
     private TextView mEmpty;
+    private TextView mMac;
     private final List<Network> mNetworks = new ArrayList<>();
     private final Adapter mAdapter = new Adapter();
     private NetworkInfo mNetworkInfo;
@@ -120,6 +121,14 @@ public class WifiActivity extends Activity {
             return true;
         });
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        View footRule = new View(this);
+        footRule.setBackgroundColor(Color.BLACK);
+        root.addView(footRule, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        mMac = text("", 14);
+        mMac.setPadding(dp(16), dp(10), dp(16), dp(10));
+        mMac.setTextColor(0xFF444444);
+        root.addView(mMac);
         setContentView(root);
     }
 
@@ -179,6 +188,8 @@ public class WifiActivity extends Activity {
         mEmpty.setVisibility(mNetworks.isEmpty() ? View.VISIBLE : View.GONE);
         mEmpty.setText(on ? R.string.wifi_none : R.string.wifi_turned_off);
         mAdapter.notifyDataSetChanged();
+        String mac = Net.wifiMac(this);
+        mMac.setText(getString(R.string.wifi_mac, mac != null ? mac : getString(R.string.unavailable)));
     }
 
     private void buildList() {

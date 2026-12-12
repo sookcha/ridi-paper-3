@@ -15,4 +15,8 @@
     <bool name="def_bluetooth_on">false</bool>
     <!-- Stock PAPER PRO ships with the 10-minute sleep timer selected. -->
     <integer name="def_screen_off_timeout">600000</integer>
+    <!-- Single core, 512 MB: close apps as soon as they leave the screen
+         (Developer options "No background processes"); foreground services
+         such as music playback keep running. -->
+    <string name="def_activity_manager_constants" translatable="false">max_cached_processes=0</string>
 </resources>

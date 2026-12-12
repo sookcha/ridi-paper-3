@@ -58,12 +58,15 @@ def main():
     parser.add_argument('--pack', nargs=4, metavar=('ZIMAGE', 'DTB', 'RAMDISK', 'OUTPUT'), type=Path)
     parser.add_argument('--android', action='store_true',
                         help='use the headless Android command line instead of the probe one')
+    parser.add_argument('--cmdline', help='Android command line to use instead of the default')
     args = parser.parse_args()
     src = args.template.read_bytes()
     data = src
     if args.pack:
         kernel, dtb, ramdisk, output = args.pack
         extra = {'cmdline': ANDROID_CMDLINE, 'name': b'E60QU0-ANDROID'} if args.android else {}
+        if args.cmdline is not None:
+            extra['cmdline'] = args.cmdline.encode('ascii')
         data = pack(src, kernel.read_bytes(), dtb.read_bytes(), ramdisk.read_bytes(), **extra)
         # Check the encoded header before publishing a new image. Never overwrite.
         inspect(data)

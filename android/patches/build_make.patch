@@ -1,12 +1,12 @@
 diff --git a/core/Makefile b/core/Makefile
-index a650565..6ea4fcb 100644
+index a650565..037852a 100644
 --- a/core/Makefile
 +++ b/core/Makefile
 @@ -167,6 +167,13 @@ BUILD_KEYS := test-keys
  else
  BUILD_KEYS := dev-keys
  endif
-+ifeq ($(TARGET_DEVICE):$(TARGET_BUILD_VARIANT),e70q10:user)
++ifneq ($(filter e70q10:user e60qu0:user,$(TARGET_DEVICE):$(TARGET_BUILD_VARIANT)),)
 +ifeq ($(DEFAULT_SYSTEM_DEV_CERTIFICATE),build/target/product/security/testkey)
 +$(error RIDI user builds require private release signing keys)
 +endif

@@ -69,8 +69,13 @@ public class AboutActivity extends Activity {
             add(s, R.string.ip_address, ip == 0 ? getString(R.string.unavailable)
                     : String.format(Locale.ROOT, "%d.%d.%d.%d",
                             ip & 0xff, (ip >> 8) & 0xff, (ip >> 16) & 0xff, (ip >> 24) & 0xff));
-            String mac = info != null ? info.getMacAddress() : null;
+            String mac = Net.wifiMac(c);
             add(s, R.string.mac_address, mac != null ? mac : getString(R.string.unavailable));
+            android.bluetooth.BluetoothAdapter bt =
+                    android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            String btAddr = bt != null ? bt.getAddress() : null;
+            add(s, R.string.bt_address, btAddr != null && !"02:00:00:00:00:00".equals(btAddr)
+                    ? btAddr : getString(R.string.unavailable));
         }
 
         private void add(PreferenceScreen s, int title, String value) {

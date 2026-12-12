@@ -1,0 +1,2 @@
+# Boot animation reads SurfaceFlinger configstore values.
+hal_client_domain(bootanim, hal_configstore)

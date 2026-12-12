@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- E-reader Bluetooth: input devices (keyboards, page turners, LE remotes)
+     and file transfer. Plus headphones and speakers (A2DP). No telephony, tethering or health. -->
+<resources>
+    <bool name="profile_supported_hdp">false</bool>
+    <bool name="profile_supported_hs_hfp">false</bool>
+    <bool name="profile_supported_pan">false</bool>
+    <bool name="profile_supported_pbap">false</bool>
+    <bool name="profile_supported_map">false</bool>
+</resources>

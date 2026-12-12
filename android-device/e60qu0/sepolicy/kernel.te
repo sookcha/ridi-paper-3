@@ -1,0 +1,2 @@
+# The 8821cs Wi-Fi driver opens a route netlink socket from kernel context.
+allow kernel self:netlink_route_socket create_socket_perms_no_ioctl;
