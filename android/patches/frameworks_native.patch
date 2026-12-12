@@ -654,7 +654,7 @@ index 145c059..fd850bf 100644
      // returned by getDisplayInfo
      static status_t setActiveConfig(const sp<IBinder>& display, int id);
 diff --git a/opengl/libagl/egl.cpp b/opengl/libagl/egl.cpp
-index a91fb1f..737f6c1 100644
+index a91fb1f..9f24389 100644
 --- a/opengl/libagl/egl.cpp
 +++ b/opengl/libagl/egl.cpp
 @@ -16,6 +16,7 @@
@@ -1036,7 +1036,52 @@ index a91fb1f..737f6c1 100644
  };
  
  /*
-@@ -2233,8 +2443,36 @@ EGLBoolean eglSetSwapRectangleANDROID(EGLDisplay dpy, EGLSurface draw,
+@@ -1061,6 +1271,25 @@ static config_pair_t const config_8_attribute_list[] = {
+         { EGL_SURFACE_TYPE,     EGL_WINDOW_BIT|EGL_PBUFFER_BIT|EGL_PIXMAP_BIT },
+ };
+ 
++// RIDI E-Ink: offscreen-only RGBA config that also reports GLES2. Chromium
++// WebView's startup GPU probe (gpu_info_collector_android.cc) asks for an
++// ES2 pbuffer config just to read the GL strings, and aborts the app when none
++// exists. Contexts stay GLES1 (libagl has no GLES2); GLES2-only entry points
++// remain "unimplemented". Window surfaces (hwui, SurfaceFlinger) never match
++// this config because it has no EGL_WINDOW_BIT.
++static config_pair_t const config_9_attribute_list[] = {
++        { EGL_BUFFER_SIZE,     32 },
++        { EGL_ALPHA_SIZE,       8 },
++        { EGL_BLUE_SIZE,        8 },
++        { EGL_GREEN_SIZE,       8 },
++        { EGL_RED_SIZE,         8 },
++        { EGL_DEPTH_SIZE,       0 },
++        { EGL_CONFIG_ID,        9 },
++        { EGL_NATIVE_VISUAL_ID, GGL_PIXEL_FORMAT_RGBA_8888 },
++        { EGL_SURFACE_TYPE,     EGL_PBUFFER_BIT },
++        { EGL_RENDERABLE_TYPE,  EGL_OPENGL_ES_BIT|EGL_OPENGL_ES2_BIT },
++};
++
+ static configs_t const gConfigs[] = {
+         { config_0_attribute_list, NELEM(config_0_attribute_list) },
+         { config_1_attribute_list, NELEM(config_1_attribute_list) },
+@@ -1071,6 +1300,7 @@ static configs_t const gConfigs[] = {
+         { config_6_attribute_list, NELEM(config_6_attribute_list) },
+         { config_7_attribute_list, NELEM(config_7_attribute_list) },
+         { config_8_attribute_list, NELEM(config_8_attribute_list) },
++        { config_9_attribute_list, NELEM(config_9_attribute_list) },
+ };
+ 
+ static config_management_t const gConfigManagement[] = {
+@@ -1157,6 +1387,10 @@ static status_t getConfigFormatInfo(EGLint configID,
+         pixelFormat = GGL_PIXEL_FORMAT_BGRA_8888;
+         depthFormat = 0;
+         break;
++    case 9:
++        pixelFormat = GGL_PIXEL_FORMAT_RGBA_8888;
++        depthFormat = 0;
++        break;
+     default:
+         return NAME_NOT_FOUND;
+     }
+@@ -2233,8 +2467,36 @@ EGLBoolean eglSetSwapRectangleANDROID(EGLDisplay dpy, EGLSurface draw,
      if (d->dpy != dpy)
          return setError(EGL_BAD_DISPLAY, EGL_FALSE);
  
@@ -1044,7 +1089,7 @@ index a91fb1f..737f6c1 100644
      d->setSwapRectangle(left, top, width, height);
 +    return EGL_TRUE;
 +}
- 
++
 +EGLBoolean eglSetSwapRectangleWithBufferAgeRIDI(EGLDisplay dpy, EGLSurface draw,
 +        EGLint left, EGLint top, EGLint width, EGLint height)
 +{
@@ -1061,7 +1106,7 @@ index a91fb1f..737f6c1 100644
 +    // failure: SurfaceFlinger will retry with a full-screen rectangle.
 +    return d->setSwapRectangleWithBufferAge(left, top, width, height);
 +}
-+
+ 
 +EGLBoolean eglResetBufferAgeHistoryRIDI(EGLDisplay dpy, EGLSurface draw)
 +{
 +    if (egl_display_t::is_valid(dpy) == EGL_FALSE)
