@@ -50,6 +50,9 @@ patches=("$root/kernel/0002-sy7636-logic-probe-build.patch")
 [[ -z ${DISPLAY_PROBE_BACKUP:-} || $android != 1 ]] || patches+=("$root/kernel/0003-epdc-e60qu0-android-runtime.patch")
 [[ -z ${DISPLAY_PROBE_BACKUP:-} || $android != 1 ]] || patches+=("$root/kernel/0004-epdc-e60qu0-plain-path.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0005-lm3630a-e60qu0-swap-color-banks.patch")
+[[ $android != 1 ]] || patches+=("$root/kernel/0007-epdc-e60qu0-collision-mask.patch")
+# Debug only: EPDC collision stats and a state dump at each update timeout.
+[[ ${EPDC_DEBUG:-0} != 1 ]] || patches+=("$root/kernel/debug-epdc-timeout-dump.patch")
 for patch in "${patches[@]}"; do
     git -C "$kernel" apply "$patch"
 done

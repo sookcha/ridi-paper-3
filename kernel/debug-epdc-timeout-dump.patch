@@ -1,0 +1,20 @@
+--- a/drivers/video/fbdev/mxc/mxc_epdc_fb.c
++++ b/drivers/video/fbdev/mxc/mxc_epdc_fb.c
+@@ -5670,6 +5670,8 @@
+ 	if (!ret) {
+ 		dev_err(fb_data->dev,
+ 			"Timed out waiting for update completion\n");
++		/* E60QU0 debug: queue, collision and LUT state at the timeout. */
++		epdc_recovery_dump(fb_data, "marker-timeout");
+ 		return -ETIMEDOUT;
+ 	}
+ 
+@@ -7907,7 +7909,7 @@
+ 		of_property_read_bool(pdev->dev.of_node, "ridi,android-runtime");
+ 	atomic_set(&fb_data->e60qu0_probe_updates, 0);
+ 	fb_data->page_lifetime_diag =
+-		of_machine_is_compatible("ridi,e70q10");
++		of_machine_is_compatible("ridi,e70q10") || e60qu0;	/* E60QU0 debug */
+ 	spin_lock_init(&fb_data->fb_page_lock);
+ 
+ 	if (!fb_data->default_bpp)

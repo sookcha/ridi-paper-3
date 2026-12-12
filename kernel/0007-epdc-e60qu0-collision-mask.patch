@@ -1,0 +1,18 @@
+--- a/drivers/video/fbdev/mxc/mxc_epdc_fb.c
++++ b/drivers/video/fbdev/mxc/mxc_epdc_fb.c
+@@ -6681,7 +6681,14 @@
+ 	 * lut_update_order[].  A collided LUT may complete in this same IRQ work
+ 	 * batch, or in an earlier batch while this descriptor's WB is still live.
+ 	 */
+-	if (of_machine_is_compatible("ridi,e70q10") &&
++	/*
++	 * E60QU0 needs this too: it is the only place an ordinary collided
++	 * update learns which LUTs it collided with. Without it the mask stays
++	 * empty, the update is "ready" at once and is resubmitted against the
++	 * LUTs still driving the same pixels: thousands of retries per update
++	 * (visible blinking) until a marker times out (frozen screen).
++	 */
++	if ((of_machine_is_compatible("ridi,e70q10") || epdc_is_e60qu0(fb_data)) &&
+ 	    epdc_waiting_on_wb && epdc_collision &&
+ 	    fb_data->cur_update->update_desc) {
+ 		struct update_desc_list *desc =
