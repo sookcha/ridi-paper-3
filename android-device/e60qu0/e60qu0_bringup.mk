@@ -38,7 +38,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     SystemUI \
     Settings \
-    Launcher3 \
+    PaperLauncher \
+    ReaderSettings \
     Provision \
     LatinIME \
     InputDevices \

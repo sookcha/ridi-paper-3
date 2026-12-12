@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/cat_connections">
+        <Preference android:key="wifi" android:title="@string/wifi" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/cat_display">
+        <Preference android:key="frontlight" android:title="@string/frontlight" />
+        <SwitchPreference android:key="page_key_refresh" android:persistent="false"
+            android:title="@string/page_key_refresh"
+            android:summary="@string/page_key_refresh_summary" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/cat_sleep">
+        <ListPreference android:key="screen_timeout" android:persistent="false"
+            android:title="@string/screen_timeout" />
+        <SwitchPreference android:key="cover_sleep" android:persistent="false"
+            android:title="@string/cover_sleep" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/cat_system">
+        <Preference android:key="language" android:title="@string/language" />
+        <Preference android:key="date_time" android:title="@string/date_time" />
+        <Preference android:key="about" android:title="@string/about" />
+        <Preference android:key="advanced" android:title="@string/advanced"
+            android:summary="@string/advanced_summary" />
+    </PreferenceCategory>
+</PreferenceScreen>

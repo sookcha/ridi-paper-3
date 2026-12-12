@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three sliders: black strokes on white, no fills that dither. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFFFF" android:strokeColor="#FF000000" android:strokeWidth="2"
+        android:pathData="M5,5 h38 v38 h-38 z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2.5"
+        android:pathData="M11,14 H37 M11,24 H37 M11,34 H37" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M15,10 h6 v8 h-6 z M27,20 h6 v8 h-6 z M19,30 h6 v8 h-6 z" />
+</vector>

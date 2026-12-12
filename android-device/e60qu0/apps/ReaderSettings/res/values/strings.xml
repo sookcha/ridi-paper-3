@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Reader Settings</string>
+
+    <string name="cat_connections">Connections</string>
+    <string name="wifi">Wi-Fi</string>
+    <string name="wifi_off">Off</string>
+    <string name="wifi_on_disconnected">On, not connected</string>
+
+    <string name="cat_display">Display</string>
+    <string name="frontlight">Frontlight</string>
+    <string name="frontlight_on">Light</string>
+    <string name="brightness">Brightness</string>
+    <string name="warmth">Warmth</string>
+    <string name="cooler">Cool</string>
+    <string name="warmer">Warm</string>
+    <string name="frontlight_summary_off">Off</string>
+    <string name="frontlight_summary">Brightness %1$d%%</string>
+    <string name="page_key_refresh">Full refresh with both page keys</string>
+    <string name="page_key_refresh_summary">Press Page Up and Page Down together to clean the screen</string>
+
+    <string name="cat_sleep">Sleep</string>
+    <string name="screen_timeout">Sleep after</string>
+    <string name="cover_sleep">Sleep when the cover closes</string>
+    <string name="never">Never</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hour">1 hour</string>
+
+    <string name="cat_system">System</string>
+    <string name="language">Language</string>
+    <string name="date_time">Date &amp; time</string>
+    <string name="time_zone">Time zone</string>
+    <string name="auto_time">Use network time</string>
+    <string name="use_24_hour">Use 24-hour format</string>
+    <string name="set_date">Date</string>
+    <string name="set_time">Time</string>
+    <string name="about">About this reader</string>
+    <string name="advanced">Advanced settings</string>
+    <string name="advanced_summary">Android settings: apps, accessibility, developer options</string>
+
+    <string name="scan">Scan</string>
+    <string name="wifi_connected">Connected</string>
+    <string name="wifi_connecting">Connecting…</string>
+    <string name="wifi_saved">Saved</string>
+    <string name="wifi_secured">Secured</string>
+    <string name="wifi_open">Open</string>
+    <string name="wifi_unsupported">This network type isn\'t supported here. Use Advanced settings.</string>
+    <string name="wifi_wrong_password">Wrong password for %1$s</string>
+    <string name="wifi_password">Password</string>
+    <string name="show_password">Show password</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="forget">Forget</string>
+    <string name="cancel">Cancel</string>
+    <string name="wifi_none">No networks found</string>
+    <string name="wifi_turned_off">Wi-Fi is off</string>
+    <string name="add_hidden">Add a hidden network</string>
+    <string name="network_name">Network name</string>
+
+    <string name="model">Model</string>
+    <string name="android_version">Android version</string>
+    <string name="build_number">Build</string>
+    <string name="kernel">Kernel</string>
+    <string name="battery">Battery</string>
+    <string name="battery_charging">%1$d%% (charging)</string>
+    <string name="battery_level">%1$d%%</string>
+    <string name="storage">Storage</string>
+    <string name="storage_free">%1$s free of %2$s</string>
+    <string name="ip_address">IP address</string>
+    <string name="mac_address">Wi-Fi MAC address</string>
+    <string name="unavailable">Unavailable</string>
+</resources>

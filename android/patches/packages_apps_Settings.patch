@@ -1,106 +1,3 @@
-diff --git a/res/values-ko/eink_strings.xml b/res/values-ko/eink_strings.xml
-new file mode 100644
-index 0000000..170d2bb
---- /dev/null
-+++ b/res/values-ko/eink_strings.xml
-@@ -0,0 +1,14 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-+    <string name="eink_settings_title">전자책 리더</string>
-+    <string name="eink_settings_summary">프론트라이트 색 온도, 페이지 버튼, 커버</string>
-+    <string name="eink_frontlight_category">프론트라이트</string>
-+    <string name="eink_frontlight_warmth">색 온도</string>
-+    <string name="eink_frontlight_warmth_summary">왼쪽은 차가운 색, 오른쪽은 따뜻한 색</string>
-+    <string name="eink_buttons_category">버튼</string>
-+    <string name="eink_page_key_refresh">페이지 버튼으로 새로고침</string>
-+    <string name="eink_page_key_refresh_summary">상·하 버튼을 함께 누르면 화면 전체 갱신</string>
-+    <string name="eink_sleep_category">슬립</string>
-+    <string name="eink_cover_sleep">커버로 슬립 및 깨우기</string>
-+    <string name="eink_cover_sleep_summary">커버를 닫으면 슬립, 열면 화면 켜기</string>
-+</resources>
-diff --git a/res/values/eink_strings.xml b/res/values/eink_strings.xml
-new file mode 100644
-index 0000000..25580c5
---- /dev/null
-+++ b/res/values/eink_strings.xml
-@@ -0,0 +1,14 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-+    <string name="eink_settings_title">E-reader</string>
-+    <string name="eink_settings_summary">Frontlight warmth, page buttons and cover</string>
-+    <string name="eink_frontlight_category">Frontlight</string>
-+    <string name="eink_frontlight_warmth">Warmth</string>
-+    <string name="eink_frontlight_warmth_summary">Left is cooler, right is warmer</string>
-+    <string name="eink_buttons_category">Buttons</string>
-+    <string name="eink_page_key_refresh">Refresh with page buttons</string>
-+    <string name="eink_page_key_refresh_summary">Press both page buttons together to fully refresh the screen</string>
-+    <string name="eink_sleep_category">Sleep</string>
-+    <string name="eink_cover_sleep">Sleep and wake with cover</string>
-+    <string name="eink_cover_sleep_summary">Closing the cover sleeps; opening it wakes the screen</string>
-+</resources>
-diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
-index 27ef869..c7f0bc9 100644
---- a/res/xml/display_settings.xml
-+++ b/res/xml/display_settings.xml
-@@ -27,6 +27,12 @@
-         <intent android:action="com.android.intent.action.SHOW_BRIGHTNESS_DIALOG" />
-     </Preference>
- 
-+    <Preference
-+        android:key="eink_settings"
-+        android:title="@string/eink_settings_title"
-+        android:summary="@string/eink_settings_summary"
-+        android:fragment="com.android.settings.eink.EinkSettings" />
-+
-     <com.android.settings.display.NightDisplayPreference
-         android:key="night_display"
-         android:title="@string/night_display_title"
-diff --git a/res/xml/eink_settings.xml b/res/xml/eink_settings.xml
-new file mode 100644
-index 0000000..8dc7e63
---- /dev/null
-+++ b/res/xml/eink_settings.xml
-@@ -0,0 +1,40 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!-- Copyright (C) 2026 The Android Open Source Project
-+
-+     Licensed under the Apache License, Version 2.0 (the "License");
-+     you may not use this file except in compliance with the License.
-+     You may obtain a copy of the License at
-+
-+          http://www.apache.org/licenses/LICENSE-2.0
-+
-+     Unless required by applicable law or agreed to in writing, software
-+     distributed under the License is distributed on an "AS IS" BASIS,
-+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+     See the License for the specific language governing permissions and
-+     limitations under the License.
-+-->
-+<PreferenceScreen
-+    xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:title="@string/eink_settings_title">
-+
-+    <PreferenceCategory android:title="@string/eink_frontlight_category">
-+        <com.android.settings.widget.SeekBarPreference
-+            android:key="frontlight_warmth"
-+            android:title="@string/eink_frontlight_warmth"
-+            android:summary="@string/eink_frontlight_warmth_summary" />
-+    </PreferenceCategory>
-+
-+    <PreferenceCategory android:title="@string/eink_buttons_category">
-+        <SwitchPreference
-+            android:key="page_key_refresh"
-+            android:title="@string/eink_page_key_refresh"
-+            android:summary="@string/eink_page_key_refresh_summary" />
-+    </PreferenceCategory>
-+
-+    <PreferenceCategory android:title="@string/eink_sleep_category">
-+        <SwitchPreference
-+            android:key="cover_sleep"
-+            android:title="@string/eink_cover_sleep"
-+            android:summary="@string/eink_cover_sleep_summary" />
-+    </PreferenceCategory>
-+</PreferenceScreen>
 diff --git a/src/com/android/settings/FallbackHome.java b/src/com/android/settings/FallbackHome.java
 index 5f7b639..d74078a 100644
 --- a/src/com/android/settings/FallbackHome.java
@@ -194,191 +91,50 @@ index 5f22545..384464e 100644
      @Override
      protected RecyclerView.Adapter onCreateAdapter(PreferenceScreen preferenceScreen) {
          mAdapter = new HighlightablePreferenceGroupAdapter(preferenceScreen);
-diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
-index 5def86e..6d9fd7c 100644
---- a/src/com/android/settings/core/gateway/SettingsGateway.java
-+++ b/src/com/android/settings/core/gateway/SettingsGateway.java
-@@ -152,6 +152,7 @@ public class SettingsGateway {
-             UserDictionaryList.class.getName(),
-             UserDictionarySettings.class.getName(),
-             DisplaySettings.class.getName(),
-+            com.android.settings.eink.EinkSettings.class.getName(),
-             DeviceInfoSettings.class.getName(),
-             ManageApplications.class.getName(),
-             NotificationApps.class.getName(),
-diff --git a/src/com/android/settings/eink/EinkSettings.java b/src/com/android/settings/eink/EinkSettings.java
-new file mode 100644
-index 0000000..e222fa5
---- /dev/null
-+++ b/src/com/android/settings/eink/EinkSettings.java
-@@ -0,0 +1,89 @@
-+/*
-+ * Copyright (C) 2026 The Android Open Source Project
-+ *
-+ * Licensed under the Apache License, Version 2.0 (the "License");
-+ * you may not use this file except in compliance with the License.
-+ * You may obtain a copy of the License at
-+ *
-+ *      http://www.apache.org/licenses/LICENSE-2.0
-+ *
-+ * Unless required by applicable law or agreed to in writing, software
-+ * distributed under the License is distributed on an "AS IS" BASIS,
-+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+ * See the License for the specific language governing permissions and
-+ * limitations under the License.
-+ */
-+package com.android.settings.eink;
-+
-+import android.os.Bundle;
-+import android.os.SystemProperties;
-+import android.provider.Settings;
-+import android.support.v14.preference.SwitchPreference;
-+import android.support.v7.preference.Preference;
-+
-+import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
-+import com.android.settings.R;
-+import com.android.settings.SettingsPreferenceFragment;
-+import com.android.settings.widget.SeekBarPreference;
-+
-+/**
-+ * E-reader settings: frontlight warmth, page-key refresh and the cover sensor.
-+ * The window manager reads the refresh and cover keys.
-+ */
-+public class EinkSettings extends SettingsPreferenceFragment
-+        implements Preference.OnPreferenceChangeListener {
-+
-+    private static final String KEY_WARMTH = "frontlight_warmth";
-+    private static final String KEY_COVER = "cover_sleep";
-+    private static final String KEY_PAGE_REFRESH = "page_key_refresh";
-+
-+    // Read by PhoneWindowManager.
-+    private static final String PAGE_REFRESH = "ridi_page_key_refresh";
-+    private static final String COVER_PROP = "persist.sys.enable_hallsensor";
-+
-+    @Override
-+    public int getMetricsCategory() {
-+        return MetricsEvent.DISPLAY;
-+    }
-+
-+    @Override
-+    public void onCreate(Bundle savedInstanceState) {
-+        super.onCreate(savedInstanceState);
-+        addPreferencesFromResource(R.xml.eink_settings);
-+
-+        final SeekBarPreference warmth = (SeekBarPreference) findPreference(KEY_WARMTH);
-+        if (Frontlight.isPresent()) {
-+            warmth.setMax(Frontlight.maxColor());
-+            warmth.setProgress(Frontlight.color());
-+            warmth.setContinuousUpdates(true);
-+            warmth.setOnPreferenceChangeListener(this);
-+        } else {
-+            getPreferenceScreen().removePreference(warmth);
-+        }
-+
-+        bindSwitch(KEY_COVER, SystemProperties.getBoolean(COVER_PROP, true));
-+        bindSwitch(KEY_PAGE_REFRESH,
-+                Settings.System.getInt(getContentResolver(), PAGE_REFRESH, 0) != 0);
-+    }
-+
-+    private void bindSwitch(String key, boolean checked) {
-+        final SwitchPreference pref = (SwitchPreference) findPreference(key);
-+        pref.setChecked(checked);
-+        pref.setOnPreferenceChangeListener(this);
-+    }
-+
-+    @Override
-+    public boolean onPreferenceChange(Preference preference, Object newValue) {
-+        switch (preference.getKey()) {
-+            case KEY_WARMTH:
-+                return Frontlight.setColor((Integer) newValue);
-+            case KEY_COVER:
-+                SystemProperties.set(COVER_PROP, (Boolean) newValue ? "true" : "false");
-+                return true;
-+            case KEY_PAGE_REFRESH:
-+                return Settings.System.putInt(getContentResolver(), PAGE_REFRESH,
-+                        (Boolean) newValue ? 1 : 0);
-+        }
-+        return false;
-+    }
-+}
-diff --git a/src/com/android/settings/eink/Frontlight.java b/src/com/android/settings/eink/Frontlight.java
-new file mode 100644
-index 0000000..050c882
---- /dev/null
-+++ b/src/com/android/settings/eink/Frontlight.java
-@@ -0,0 +1,75 @@
-+/*
-+ * Copyright (C) 2026 The Android Open Source Project
-+ *
-+ * Licensed under the Apache License, Version 2.0 (the "License");
-+ * you may not use this file except in compliance with the License.
-+ * You may obtain a copy of the License at
-+ *
-+ *      http://www.apache.org/licenses/LICENSE-2.0
-+ *
-+ * Unless required by applicable law or agreed to in writing, software
-+ * distributed under the License is distributed on an "AS IS" BASIS,
-+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+ * See the License for the specific language governing permissions and
-+ * limitations under the License.
-+ */
-+package com.android.settings.eink;
-+
-+import android.os.SystemProperties;
-+import android.util.Log;
-+
-+import java.io.BufferedReader;
-+import java.io.FileReader;
-+import java.io.FileWriter;
-+import java.io.IOException;
-+
-+/**
-+ * LM3630A frontlight access. Settings runs as android.uid.system, which owns the
-+ * sysfs nodes (see init.E60QU0.rc). Warmth 0 is the coolest, max_color the
-+ * warmest; the kernel maps it onto the board's LED banks.
-+ */
-+final class Frontlight {
-+    private static final String TAG = "EinkFrontlight";
-+    private static final String BASE = "/sys/class/backlight/lm3630a_led/";
-+    /** init re-applies this at boot, before any app starts. */
-+    static final String PROP_COLOR = "persist.sys.frontlight.color";
-+
-+    private Frontlight() {}
-+
-+    static boolean isPresent() {
-+        return new java.io.File(BASE + "color").exists();
-+    }
-+
-+    static int color() { return read("color", 0); }
-+    static int maxColor() { return Math.max(1, read("max_color", 10)); }
-+
-+    static boolean setColor(int value) {
-+        value = clamp(value, maxColor());
-+        if (!write("color", value)) return false;
-+        SystemProperties.set(PROP_COLOR, Integer.toString(value));
-+        return true;
-+    }
-+
-+
-+    private static int clamp(int value, int max) {
-+        return Math.max(0, Math.min(max, value));
-+    }
-+
-+    private static int read(String node, int fallback) {
-+        try (BufferedReader r = new BufferedReader(new FileReader(BASE + node))) {
-+            return Integer.parseInt(r.readLine().trim());
-+        } catch (IOException | NumberFormatException | NullPointerException e) {
-+            return fallback;
-+        }
-+    }
-+
-+    private static boolean write(String node, int value) {
-+        try (FileWriter w = new FileWriter(BASE + node, false)) {
-+            w.write(value + "\n");
-+            return true;
-+        } catch (IOException e) {
-+            Log.e(TAG, "Cannot write " + node, e);
-+            return false;
-+        }
-+    }
-+}
+diff --git a/src/com/android/settings/wfd/WifiDisplaySettings.java b/src/com/android/settings/wfd/WifiDisplaySettings.java
+index 0d6b4dc..4cf6539 100755
+--- a/src/com/android/settings/wfd/WifiDisplaySettings.java
++++ b/src/com/android/settings/wfd/WifiDisplaySettings.java
+@@ -19,6 +19,7 @@ package com.android.settings.wfd;
+ import android.app.AlertDialog;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.content.DialogInterface;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+@@ -212,7 +213,10 @@ public final class WifiDisplaySettings extends SettingsPreferenceFragment {
+     }
+ 
+     public static boolean isAvailable(Context context) {
+-        return context.getSystemService(Context.DISPLAY_SERVICE) != null
++        // Check the feature first: without Wi-Fi Direct there is no wifip2p
++        // service, and looking it up is a Log.wtf that kills Settings on eng builds.
++        return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)
++                && context.getSystemService(Context.DISPLAY_SERVICE) != null
+                 && context.getSystemService(Context.WIFI_P2P_SERVICE) != null;
+     }
+ 
+diff --git a/src/com/android/settings/wifi/p2p/WifiP2pPreferenceController.java b/src/com/android/settings/wifi/p2p/WifiP2pPreferenceController.java
+index 3eb2b7b..bb613d1 100644
+--- a/src/com/android/settings/wifi/p2p/WifiP2pPreferenceController.java
++++ b/src/com/android/settings/wifi/p2p/WifiP2pPreferenceController.java
+@@ -19,6 +19,7 @@ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.content.pm.PackageManager;
+ import android.net.wifi.WifiManager;
+ import android.support.annotation.VisibleForTesting;
+ import android.support.v7.preference.Preference;
+@@ -76,8 +77,8 @@ public class WifiP2pPreferenceController extends PreferenceController implements
+ 
+     @Override
+     public boolean isAvailable() {
+-        // Always show preference.
+-        return true;
++        // Only with Wi-Fi Direct: otherwise WifiP2pSettings finds no wifip2p service.
++        return mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT);
+     }
+     @Override
+     public String getPreferenceKey() {

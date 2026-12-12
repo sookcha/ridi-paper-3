@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- E60QU0 E-Ink: white default wallpaper, so home-screen labels are black. -->
-<resources>
-    <color name="workspace_icon_text_color">#FF000000</color>
-</resources>

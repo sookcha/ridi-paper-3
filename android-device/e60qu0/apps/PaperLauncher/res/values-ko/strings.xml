@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">페이퍼 런처</string>
+    <string name="frontlight">조명</string>
+    <string name="settings">설정</string>
+    <string name="prev_page">이전 페이지</string>
+    <string name="next_page">다음 페이지</string>
+    <string name="app_info">앱 정보</string>
+    <string name="uninstall">삭제</string>
+    <string name="no_apps">앱이 없습니다</string>
+</resources>
