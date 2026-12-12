@@ -1,0 +1,11 @@
+New code and documentation written for this project: Apache-2.0.
+See LICENSES/Apache-2.0.txt.
+
+Patches and other files changed from or derived from third-party sources keep
+the license of the original files. Linux kernel and Realtek driver changes
+(kernel/, android-device/e60qu0/prebuilt/8821cs.ko) are GPL-2.0; changes to
+AOSP and NXP sources (android/patches/) keep their original licenses. These
+files are not relicensed under Apache-2.0.
+
+Files from the device (E-Ink waveform, stock images, RIDI trademarks and
+visual assets) are not included and are not covered by any license here.
