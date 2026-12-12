@@ -42,7 +42,7 @@ public class AboutActivity extends Activity {
             Context c = getActivity();
             PreferenceScreen s = getPreferenceScreen();
             s.removeAll();
-            add(s, R.string.model, Build.MODEL);
+            add(s, R.string.model, "RIDI Paper 3");
             add(s, R.string.android_version, Build.VERSION.RELEASE);
             add(s, R.string.build_number, Build.DISPLAY);
             add(s, R.string.kernel, System.getProperty("os.version"));

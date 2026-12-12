@@ -52,6 +52,8 @@ patches=("$root/kernel/0002-sy7636-logic-probe-build.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0005-lm3630a-e60qu0-swap-color-banks.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0007-epdc-e60qu0-collision-mask.patch")
 [[ $android != 1 ]] || patches+=("$root/kernel/0008-rfkill-gpio-of-match.patch")
+[[ $android != 1 ]] || patches+=("$root/kernel/0009-input-kx122-accelerometer.patch")
+[[ $android != 1 ]] || patches+=("$root/kernel/0010-lm3630a-ntx-io-warmth.patch")
 # Debug only: EPDC collision stats and a state dump at each update timeout.
 [[ ${EPDC_DEBUG:-0} != 1 ]] || patches+=("$root/kernel/debug-epdc-timeout-dump.patch")
 for patch in "${patches[@]}"; do
@@ -82,6 +84,8 @@ if [[ $android == 1 ]]; then
         --disable USB_G_SERIAL
     # PM step 2: CPU idle (also provides the 2P5 dummy regulator for VBUS wake).
     "$kernel/scripts/config" --file "$out/.config" --enable CPU_IDLE
+    # KX122 accelerometer for screen rotation (kernel/0009).
+    "$kernel/scripts/config" --file "$out/.config" --enable INPUT_KX122
     # PM step 5: suspend to RAM with Android wakelocks/autosleep (Paper Pro values).
     "$kernel/scripts/config" --file "$out/.config" \
         --enable SUSPEND --enable PM_SLEEP --enable PM_AUTOSLEEP \

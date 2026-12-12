@@ -1,0 +1,4 @@
+# /dev/ntx_io (kernel/0010): frontlight warmth for reader apps, the one ioctl
+# of RIDI's stock ntx_io that KOReader uses. The driver refuses anything else.
+type ntx_io_device, dev_type;
+allow { appdomain -isolated_app } ntx_io_device:chr_file rw_file_perms;

@@ -2724,6 +2724,60 @@ index 9f2dcd95..791b6bf8 100644
      };
  
      /**
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarTransitions.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarTransitions.java
+index cb925d5f..faaa05dc 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarTransitions.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarTransitions.java
+@@ -17,6 +17,8 @@
+ package com.android.systemui.statusbar.phone;
+ 
+ import android.content.Context;
++import android.graphics.Color;
++import android.os.SystemProperties;
+ import android.os.ServiceManager;
+ import android.util.SparseArray;
+ import android.view.MotionEvent;
+@@ -96,6 +98,40 @@ public final class NavigationBarTransitions extends BarTransitions {
+         for (int i = buttonDispatchers.size() - 1; i >= 0; i--) {
+             buttonDispatchers.valueAt(i).setDarkIntensity(darkIntensity);
+         }
++        applyEinkBackground(darkIntensity);
++    }
++
++    /**
++     * E-Ink: dark buttons rely on the app painting a light colour behind the
++     * transparent bar (light navigation bar). When it does not, or not yet,
++     * the black window shows through and black buttons disappear. Give the
++     * bar its own solid background that always contrasts with the buttons.
++     * The opaque bar modes draw over it as before.
++     */
++    private static final boolean EINK = SystemProperties.getBoolean("ro.ridi.eink_mode", false);
++    private float mEinkDarkIntensity;
++    private boolean mEinkAttachListener;
++
++    private void applyEinkBackground(float darkIntensity) {
++        if (!EINK) return;
++        mEinkDarkIntensity = darkIntensity;
++        if (!mEinkAttachListener) {
++            mEinkAttachListener = true;
++            mView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
++                @Override
++                public void onViewAttachedToWindow(View v) {
++                    applyEinkBackground(mEinkDarkIntensity);
++                }
++
++                @Override
++                public void onViewDetachedFromWindow(View v) {
++                }
++            });
++        }
++        if (mView.getParent() instanceof View) {
++            ((View) mView.getParent()).setBackgroundColor(
++                    darkIntensity >= 0.5f ? Color.WHITE : Color.BLACK);
++        }
+     }
+ 
+     private final View.OnTouchListener mLightsOutListener = new View.OnTouchListener() {
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
 index 65bfabd1..2e53f799 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
@@ -3141,7 +3195,7 @@ index a2fea493..aaa569c5 100644
              return false;
          }
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 7407fd4b..6febe7fd 100644
+index 7407fd4b..6d775976 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -168,6 +168,7 @@ import android.os.IDeviceIdleController;
@@ -3490,13 +3544,17 @@ index 7407fd4b..6febe7fd 100644
  
          // Since goToSleep performs these functions synchronously, we must
          // do the same here.  We cannot post this work to a handler because
-@@ -7061,6 +7260,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7061,6 +7260,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      @Override
      public int rotationForOrientationLw(int orientation, int lastRotation) {
 +        // The EPDC's native panel transform is independent of app orientation.
-+        // Honor explicit app directions without enabling sensor-driven auto rotation.
-+        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++        // Honor explicit app directions without enabling sensor-driven auto rotation,
++        // unless the reader has a rotation sensor (E60QU0's KX122): then the
++        // regular sensor-driven policy below applies.
++        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                && (mOrientationListener == null
++                        || !mOrientationListener.canDetectOrientation())) {
 +            switch (orientation) {
 +                case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
 +                    return mLandscapeRotation;
@@ -3523,7 +3581,7 @@ index 7407fd4b..6febe7fd 100644
          if (false) {
              Slog.v(TAG, "rotationForOrientationLw(orient="
                          + orientation + ", last=" + lastRotation
-@@ -7390,6 +7615,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7390,6 +7619,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      /** {@inheritDoc} */
      @Override
      public void showBootMessage(final CharSequence msg, final boolean always) {
@@ -3542,7 +3600,7 @@ index 7407fd4b..6febe7fd 100644
          mHandler.post(new Runnable() {
              @Override public void run() {
                  if (mBootMsgDialog == null) {
-@@ -7562,12 +7799,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7562,12 +7803,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          updateRotation(true);
      }
  
@@ -4116,10 +4174,10 @@ index 0c62be6e..eea98798 100644
              a = loadKeyguardExitAnimation(transit);
 diff --git a/services/core/java/com/android/server/wm/RidiAppRefreshController.java b/services/core/java/com/android/server/wm/RidiAppRefreshController.java
 new file mode 100644
-index 00000000..16aec8b8
+index 00000000..fbe4f9cf
 --- /dev/null
 +++ b/services/core/java/com/android/server/wm/RidiAppRefreshController.java
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,176 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -4163,8 +4221,23 @@ index 00000000..16aec8b8
 +        mService = service;
 +    }
 +
++    // Display rotation last seen; -1 before the first frame.
++    private int mLastRotation = -1;
++    // A rotation (e.g. a 180-degree flip) only changes the compositor's
++    // projection; apps need not redraw, so the panel keeps the old image until
++    // a full refresh. Request one once the rotated frame has been composed.
++    private final Runnable mRotationRefresh = () -> requestFullRefresh("rotation");
++
 +    /** Called after WindowAnimator closes the transaction that shows app surfaces. */
 +    void onSurfacesPreparedLocked() {
++        final int rotation = mService.getDefaultDisplayContentLocked().getRotation();
++        if (mLastRotation < 0) {
++            mLastRotation = rotation;
++        } else if (rotation != mLastRotation && !mService.mDisplayFrozen) {
++            mLastRotation = rotation;
++            mService.mH.removeCallbacks(mRotationRefresh);
++            mService.mH.postDelayed(mRotationRefresh, 300);
++        }
 +        if (!mService.mPowerManager.isInteractive()) {
 +            // Wake already has its own explicit cleanup. Do not add a second one.
 +            mBaselineAfterSleep = true;
@@ -4253,6 +4326,13 @@ index 00000000..16aec8b8
 +            mPendingApp = null;
 +        }
 +
++        // A manual/wake refresh already requested after this app was shown
++        // covers the same transition; do not enqueue another cleanup.
++        if (SystemProperties.getInt(REFRESH_SEQUENCE, 0) != sequenceAtShow) return;
++        requestFullRefresh("app-transition");
++    }
++
++    private void requestFullRefresh(String why) {
 +        // No Binder calls or property writes while holding the WM lock. Reuse
 +        // the manual refresh path, which also works for static third-party apps
 +        // that neither invalidate Views nor use the RIDI waveform API.
@@ -4262,15 +4342,12 @@ index 00000000..16aec8b8
 +        final Parcel reply = Parcel.obtain();
 +        try {
 +            final int serial = SystemProperties.getInt(REFRESH_SEQUENCE, 0);
-+            // A manual/wake refresh already requested after this app was shown
-+            // covers the same transition; do not enqueue another cleanup.
-+            if (serial != sequenceAtShow) return;
 +            final int next = serial < 0 || serial == Integer.MAX_VALUE ? 1 : serial + 1;
 +            SystemProperties.set(REFRESH_SEQUENCE, Integer.toString(next));
 +            data.writeInterfaceToken("android.ui.ISurfaceComposer");
 +            compositor.transact(1004, data, reply, 0);
 +        } catch (RemoteException | RuntimeException e) {
-+            Slog.w(TAG, "Unable to request app-transition refresh", e);
++            Slog.w(TAG, "Unable to request " + why + " refresh", e);
 +        } finally {
 +            reply.recycle();
 +            data.recycle();

@@ -29,4 +29,7 @@
     <bool name="config_enableAppWidgetService">true</bool>
     <!-- E-Ink: no grey dim behind dialogs (dithers and needs full refreshes). -->
     <bool name="config_ridiEinkDialogStyle">true</bool>
+    <!-- Auto-rotate from the KX122 accelerometer, including upside down
+         (Android skips 180 degrees unless this is set). -->
+    <bool name="config_allowAllRotations">true</bool>
 </resources>

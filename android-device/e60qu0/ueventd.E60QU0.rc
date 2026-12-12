@@ -1,0 +1,3 @@
+# Warmth-only ntx_io (kernel/0010): reader apps such as KOReader open it.
+# SELinux (sepolicy/ntx_io.te) limits it to app domains.
+/dev/ntx_io               0666   root       root

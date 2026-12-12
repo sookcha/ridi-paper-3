@@ -1,0 +1,84 @@
+--- a/drivers/video/backlight/lm3630a_bl.c	2026-12-12 15:48:01.557659551 +0000
++++ b/drivers/video/backlight/lm3630a_bl.c	2026-12-12 15:48:01.559062882 +0000
+@@ -19,6 +19,8 @@
+ #include <linux/pwm.h>
+ #include <linux/of.h>
+ #include <linux/mutex.h>
++#include <linux/miscdevice.h>
++#include <linux/fs.h>
+ #include <linux/platform_data/lm3630a_bl.h>
+ 
+ #define REG_CTRL	0x00
+@@ -493,6 +495,46 @@
+ }
+ static DEVICE_ATTR_RO(max_color);
+ 
++/*
++ * /dev/ntx_io: the one call of the Netronix stock firmware's ntx_io device
++ * that Android reader apps use for warmth (KOReader's Tolino/RIDI support).
++ * Command 248 takes 0 (warmest) .. E70Q10_MAX_COLOR (coolest); this driver's
++ * colour runs the other way. Every other command is refused.
++ */
++#define NTX_IO_SET_WARMTH	248
++
++static struct lm3630a_chip *ntx_io_chip;
++
++static long ntx_io_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct lm3630a_chip *pchip = ntx_io_chip;
++	int ret;
++
++	if (cmd != NTX_IO_SET_WARMTH)
++		return -ENOTTY;
++	if (!pchip || !pchip->bled)
++		return -ENODEV;
++	if (arg > E70Q10_MAX_COLOR)
++		return -ERANGE;
++
++	pchip->color = E70Q10_MAX_COLOR - arg;
++	ret = backlight_update_status(pchip->bled);
++	return ret < 0 ? ret : 0;
++}
++
++static const struct file_operations ntx_io_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = ntx_io_ioctl,
++	.compat_ioctl = ntx_io_ioctl,
++};
++
++static struct miscdevice ntx_io_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "ntx_io",
++	.fops = &ntx_io_fops,
++	.mode = 0666,
++};
++
+ static int lm3630a_backlight_register(struct lm3630a_chip *pchip)
+ {
+ 	struct backlight_properties props;
+@@ -545,6 +587,14 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (!ntx_io_chip) {
++		ntx_io_chip = pchip;
++		if (misc_register(&ntx_io_misc)) {
++			dev_warn(pchip->dev, "ntx_io not registered\n");
++			ntx_io_chip = NULL;
++		}
++	}
++
+ 	return 0;
+ }
+ 
+@@ -655,6 +705,10 @@
+ 	int rval;
+ 	struct lm3630a_chip *pchip = i2c_get_clientdata(client);
+ 
++	if (ntx_io_chip == pchip) {
++		misc_deregister(&ntx_io_misc);
++		ntx_io_chip = NULL;
++	}
+ 	e70q10_frontlight_apply(pchip, 0);
+ 	rval = lm3630a_write(pchip, REG_BRT_A, 0);
+ 	if (rval < 0)

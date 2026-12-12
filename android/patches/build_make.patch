@@ -1,5 +1,5 @@
 diff --git a/core/Makefile b/core/Makefile
-index a650565..037852a 100644
+index a650565..2a17303 100644
 --- a/core/Makefile
 +++ b/core/Makefile
 @@ -167,6 +167,13 @@ BUILD_KEYS := test-keys
@@ -28,6 +28,15 @@ index a650565..037852a 100644
  # Accepts a whitespace separated list of product locales such as
  # (en_US en_AU en_GB...) and returns the first locale in the list with
  # underscores replaced with hyphens. In the example above, this will
+@@ -265,7 +277,7 @@ endif
+ 	$(hide) TARGET_BUILD_TYPE="$(TARGET_BUILD_VARIANT)" \
+ 			TARGET_BUILD_FLAVOR="$(TARGET_BUILD_FLAVOR)" \
+ 			TARGET_DEVICE="$(TARGET_DEVICE)" \
+-			PRODUCT_NAME="$(TARGET_PRODUCT)" \
++			PRODUCT_NAME="$(if $(TARGET_BUILD_PROP_PRODUCT_NAME),$(TARGET_BUILD_PROP_PRODUCT_NAME),$(TARGET_PRODUCT))" \
+ 			PRODUCT_BRAND="$(PRODUCT_BRAND)" \
+ 			PRODUCT_DEFAULT_LOCALE="$(call get-default-product-locale,$(PRODUCT_LOCALES))" \
+ 			PRODUCT_DEFAULT_WIFI_CHANNELS="$(PRODUCT_DEFAULT_WIFI_CHANNELS)" \
 @@ -617,6 +629,12 @@ endif
  endif
  

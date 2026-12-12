@@ -1,3 +1,4 @@
 # Frontlight (LM3630A): brightness via the lights HAL, warmth via Reader Settings.
 genfscon sysfs /devices/soc0/soc/2100000.aips-bus/21a4000.i2c/i2c-1/1-0036/backlight u:object_r:sysfs_leds:s0
 genfscon sysfs /devices/soc0/bt-rfkill/rfkill u:object_r:sysfs_bluetooth_writable:s0
+genfscon sysfs /devices/soc0/soc/2100000.aips-bus/21a4000.i2c/i2c-1/1-001e u:object_r:sysfs_kx122:s0

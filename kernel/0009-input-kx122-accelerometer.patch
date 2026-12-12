@@ -1,0 +1,312 @@
+diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
+index 17c3d22a..11c0551a 100644
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -393,6 +393,14 @@ config INPUT_KEYSPAN_REMOTE
+ 	  To compile this driver as a module, choose M here: the module will
+ 	  be called keyspan_remote.
+ 
++config INPUT_KX122
++	tristate "Kionix KX122 accelerometer (sysfs)"
++	depends on I2C
++	help
++	  Say Y here for the Kionix KX122 tri-axis accelerometer, read through
++	  its "enable" and "data" sysfs attributes by the Android sensors HAL
++	  (screen rotation on the RIDI Paper 3).
++
+ config INPUT_KXTJ9
+ 	tristate "Kionix KXTJ9 tri-axis digital accelerometer"
+ 	depends on I2C
+diff --git a/drivers/input/misc/Makefile b/drivers/input/misc/Makefile
+index f63234d0..553b6ecb 100644
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -43,6 +43,7 @@ obj-$(CONFIG_INPUT_IMS_PCU)		+= ims-pcu.o
+ obj-$(CONFIG_INPUT_IXP4XX_BEEPER)	+= ixp4xx-beeper.o
+ obj-$(CONFIG_INPUT_KEYCHORD)		+= keychord.o
+ obj-$(CONFIG_INPUT_KEYSPAN_REMOTE)	+= keyspan_remote.o
++obj-$(CONFIG_INPUT_KX122)		+= kx122.o
+ obj-$(CONFIG_INPUT_KXTJ9)		+= kxtj9.o
+ obj-$(CONFIG_INPUT_M68K_BEEP)		+= m68kspkr.o
+ obj-$(CONFIG_INPUT_MAX77693_HAPTIC)	+= max77693-haptic.o
+diff --git a/drivers/input/misc/kx122.c b/drivers/input/misc/kx122.c
+new file mode 100644
+index 00000000..35b6e927
+--- /dev/null
++++ b/drivers/input/misc/kx122.c
+@@ -0,0 +1,275 @@
++/*
++ * Kionix KX122 tri-axis accelerometer.
++ *
++ * A small driver for the screen-rotation sensor of the RIDI Paper 3
++ * (Netronix E60QU0). The chip stays in standby until user space writes 1 to
++ * the "enable" attribute of the I2C device. Reading "data" then returns one
++ * sample, "x y z" in chip axes as 16-bit counts at +-2 g (16384 counts per g),
++ * and "tilt" the chip's tilt-position engine state (TSCP: bit 5 left, 4 right,
++ * 3 down, 2 up, 1 face down, 0 face up; 0 until it has settled), which RIDI's
++ * firmware used for screen rotation: debounce and hysteresis are in hardware.
++ * The Android sensors HAL samples it at the rate Android asks for and switches
++ * the chip off again when nothing listens.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/pm.h>
++#include <linux/slab.h>
++
++#define KX122_XOUT_L		0x06
++#define KX122_WHO_AM_I		0x0f
++#define KX122_WHO_AM_I_ID	0x1b
++#define KX122_CNTL1		0x18
++#define KX122_CNTL1_PC1		BIT(7)	/* operating mode */
++#define KX122_CNTL1_RES		BIT(6)	/* 16-bit high resolution */
++#define KX122_CNTL2		0x19
++#define KX122_CNTL2_SRST	BIT(7)
++#define KX122_ODCNTL		0x1b
++#define KX122_ODCNTL_50HZ	0x02
++#define KX122_CNTL1_TPE		BIT(0)	/* tilt position engine */
++#define KX122_TSCP		0x10
++#define KX122_CNTL3		0x1a
++#define KX122_CNTL3_OTP_12P5	(0x02 << 6)	/* tilt engine at 12.5 Hz */
++#define KX122_CNTL3_OTDT_400	(0x03 << 3)	/* chip default */
++#define KX122_TILT_TIMER	0x22
++#define KX122_TILT_ANGLE_LL	0x32
++/*
++ * A new position must hold for 6 tilt samples (~0.5 s at 12.5 Hz), and the
++ * screen must be at least ~34 degrees from flat (32 * sin(34) = 18). The
++ * chip's default hysteresis (+-15 degrees) stays.
++ */
++#define KX122_TILT_DEBOUNCE	6
++#define KX122_TILT_MIN_ANGLE	18
++
++struct kx122 {
++	struct i2c_client *client;
++	struct mutex lock;		/* enabled and the chip mode */
++	bool enabled;
++};
++
++static int kx122_set_active(struct kx122 *kx, bool on)
++{
++	struct i2c_client *client = kx->client;
++	int ret;
++
++	/* Configuration registers may only be written in standby. */
++	ret = i2c_smbus_write_byte_data(client, KX122_CNTL1, 0);
++	if (ret || !on)
++		return ret;
++	ret = i2c_smbus_write_byte_data(client, KX122_ODCNTL, KX122_ODCNTL_50HZ);
++	if (!ret)
++		ret = i2c_smbus_write_byte_data(client, KX122_CNTL3,
++				KX122_CNTL3_OTP_12P5 | KX122_CNTL3_OTDT_400);
++	if (!ret)
++		ret = i2c_smbus_write_byte_data(client, KX122_TILT_TIMER,
++						KX122_TILT_DEBOUNCE);
++	if (!ret)
++		ret = i2c_smbus_write_byte_data(client, KX122_TILT_ANGLE_LL,
++						KX122_TILT_MIN_ANGLE);
++	if (ret)
++		return ret;
++	/* +-2 g (GSEL 00), high resolution, tilt engine, operating. */
++	ret = i2c_smbus_write_byte_data(client, KX122_CNTL1,
++			KX122_CNTL1_PC1 | KX122_CNTL1_RES | KX122_CNTL1_TPE);
++	if (!ret)
++		msleep(40);	/* first sample after the 50 Hz filter settles */
++	return ret;
++}
++
++static ssize_t enable_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++
++	return sprintf(buf, "%d\n", kx->enabled);
++}
++
++static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++	bool on;
++	int ret;
++
++	ret = kstrtobool(buf, &on);
++	if (ret)
++		return ret;
++	mutex_lock(&kx->lock);
++	if (on != kx->enabled) {
++		ret = kx122_set_active(kx, on);
++		if (!ret)
++			kx->enabled = on;
++	}
++	mutex_unlock(&kx->lock);
++	return ret ? ret : count;
++}
++static DEVICE_ATTR_RW(enable);
++
++static ssize_t data_show(struct device *dev, struct device_attribute *attr,
++			 char *buf)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++	u8 raw[6];
++	int ret;
++
++	mutex_lock(&kx->lock);
++	if (!kx->enabled)
++		ret = -ENODATA;
++	else
++		ret = i2c_smbus_read_i2c_block_data(kx->client, KX122_XOUT_L,
++						    sizeof(raw), raw);
++	mutex_unlock(&kx->lock);
++	if (ret < 0)
++		return ret;
++	if (ret != sizeof(raw))
++		return -EIO;
++	return sprintf(buf, "%d %d %d\n", (s16)(raw[0] | raw[1] << 8),
++		       (s16)(raw[2] | raw[3] << 8), (s16)(raw[4] | raw[5] << 8));
++}
++static DEVICE_ATTR_RO(data);
++
++static ssize_t tilt_show(struct device *dev, struct device_attribute *attr,
++			 char *buf)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++	int ret;
++
++	mutex_lock(&kx->lock);
++	ret = kx->enabled ? i2c_smbus_read_byte_data(kx->client, KX122_TSCP)
++			  : -ENODATA;
++	mutex_unlock(&kx->lock);
++	if (ret < 0)
++		return ret;
++	return sprintf(buf, "%d\n", ret & 0x3f);
++}
++static DEVICE_ATTR_RO(tilt);
++
++static struct attribute *kx122_attrs[] = {
++	&dev_attr_enable.attr,
++	&dev_attr_data.attr,
++	&dev_attr_tilt.attr,
++	NULL
++};
++
++static const struct attribute_group kx122_attr_group = {
++	.attrs = kx122_attrs,
++};
++
++static int kx122_reset(struct i2c_client *client)
++{
++	int ret, i;
++
++	ret = i2c_smbus_write_byte_data(client, KX122_CNTL2, KX122_CNTL2_SRST);
++	if (ret)
++		return ret;
++	for (i = 0; i < 10; i++) {
++		msleep(5);
++		ret = i2c_smbus_read_byte_data(client, KX122_CNTL2);
++		if (ret >= 0 && !(ret & KX122_CNTL2_SRST))
++			return 0;
++	}
++	return -ETIMEDOUT;
++}
++
++static int kx122_probe(struct i2c_client *client,
++		       const struct i2c_device_id *id)
++{
++	struct kx122 *kx;
++	int ret;
++
++	ret = i2c_smbus_read_byte_data(client, KX122_WHO_AM_I);
++	if (ret < 0)
++		return ret;
++	if (ret != KX122_WHO_AM_I_ID) {
++		dev_err(&client->dev, "unexpected WHO_AM_I 0x%02x\n", ret);
++		return -ENODEV;
++	}
++	ret = kx122_reset(client);
++	if (ret)
++		return ret;
++
++	kx = devm_kzalloc(&client->dev, sizeof(*kx), GFP_KERNEL);
++	if (!kx)
++		return -ENOMEM;
++	kx->client = client;
++	mutex_init(&kx->lock);
++	i2c_set_clientdata(client, kx);
++
++	ret = kx122_set_active(kx, false);
++	if (ret)
++		return ret;
++	ret = sysfs_create_group(&client->dev.kobj, &kx122_attr_group);
++	if (ret)
++		return ret;
++	dev_info(&client->dev, "Kionix KX122 ready\n");
++	return 0;
++}
++
++static int kx122_remove(struct i2c_client *client)
++{
++	struct kx122 *kx = i2c_get_clientdata(client);
++
++	sysfs_remove_group(&client->dev.kobj, &kx122_attr_group);
++	kx122_set_active(kx, false);
++	return 0;
++}
++
++static int __maybe_unused kx122_suspend(struct device *dev)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++
++	mutex_lock(&kx->lock);
++	if (kx->enabled)
++		kx122_set_active(kx, false);
++	mutex_unlock(&kx->lock);
++	return 0;
++}
++
++static int __maybe_unused kx122_resume(struct device *dev)
++{
++	struct kx122 *kx = i2c_get_clientdata(to_i2c_client(dev));
++
++	mutex_lock(&kx->lock);
++	if (kx->enabled)
++		kx122_set_active(kx, true);
++	mutex_unlock(&kx->lock);
++	return 0;
++}
++static SIMPLE_DEV_PM_OPS(kx122_pm_ops, kx122_suspend, kx122_resume);
++
++static const struct i2c_device_id kx122_id[] = {
++	{ "kx122", 0 },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, kx122_id);
++
++static const struct of_device_id kx122_of_match[] = {
++	{ .compatible = "kionix,kx122" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, kx122_of_match);
++
++static struct i2c_driver kx122_driver = {
++	.driver = {
++		.name = "kx122",
++		.of_match_table = kx122_of_match,
++		.pm = &kx122_pm_ops,
++	},
++	.probe = kx122_probe,
++	.remove = kx122_remove,
++	.id_table = kx122_id,
++};
++module_i2c_driver(kx122_driver);
++
++MODULE_DESCRIPTION("Kionix KX122 accelerometer");
++MODULE_LICENSE("GPL v2");

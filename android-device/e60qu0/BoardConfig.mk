@@ -59,3 +59,8 @@ WITH_DEXPREOPT_BOOT_IMG_ONLY := true
 
 # Audio policy from XML (vendor/etc), with the Bluetooth A2DP module.
 USE_XML_AUDIO_POLICY_CONF := 1
+
+# ro.product.name as on RIDI's stock firmware (see e60qu0_bringup.mk).
+TARGET_BUILD_PROP_PRODUCT_NAME := rp1
+# Bluetooth default adapter name (bluetooth/bdroid_buildcfg.h).
+BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR := device/ridi/e60qu0/bluetooth

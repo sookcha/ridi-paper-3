@@ -2,7 +2,7 @@
 <resources>
     <!-- Page keys must not suppress the on-screen keyboard. -->
     <bool name="def_show_ime_with_hard_keyboard">true</bool>
-    <bool name="def_accelerometer_rotation">false</bool>
+    <bool name="def_accelerometer_rotation">true</bool>
     <integer name="def_user_rotation">0</integer>
     <fraction name="def_window_animation_scale">0%</fraction>
     <fraction name="def_window_transition_scale">0%</fraction>
@@ -19,4 +19,6 @@
          (Developer options "No background processes"); foreground services
          such as music playback keep running. -->
     <string name="def_activity_manager_constants" translatable="false">max_cached_processes=0</string>
+    <!-- Build.MODEL is RIDI's stock "ridipaper"; the device name people see. -->
+    <string name="def_device_name_simple" translatable="false">RIDI Paper 3</string>
 </resources>

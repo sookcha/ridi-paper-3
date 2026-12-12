@@ -15,7 +15,7 @@
             android:stateNotNeeded="true"
             android:resumeWhilePausing="true"
             android:excludeFromRecents="true"
-            android:screenOrientation="nosensor"
+            android:screenOrientation="userPortrait"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

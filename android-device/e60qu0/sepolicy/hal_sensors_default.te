@@ -1,0 +1,6 @@
+# KX122 accelerometer: the sensors HAL switches it on and reads samples
+# through the driver's sysfs attributes (kernel/0009).
+type sysfs_kx122, sysfs_type, fs_type;
+allow hal_sensors_default sysfs:dir search;
+allow hal_sensors_default sysfs_kx122:dir search;
+allow hal_sensors_default sysfs_kx122:file rw_file_perms;

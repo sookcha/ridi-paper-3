@@ -71,7 +71,9 @@ final class Frontlight {
     }
 
     static int warmth() {
-        return SystemProperties.getInt(PROP_COLOR, readInt(SYSFS + "color", 0));
+        // The driver's value first: apps such as KOReader change warmth
+        // through /dev/ntx_io without touching the saved property.
+        return readInt(SYSFS + "color", SystemProperties.getInt(PROP_COLOR, 0));
     }
 
     static void setWarmth(int value) {

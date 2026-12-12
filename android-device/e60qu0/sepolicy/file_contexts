@@ -15,3 +15,5 @@
 /dev/block/platform/soc0/soc/2100000\.aips-bus/2194000\.usdhc/by-num/p4  u:object_r:userdata_block_device:s0
 # Bluetooth HCI UART (RTL8821CS)
 /dev/ttymxc1                u:object_r:hci_attach_dev:s0
+# Warmth-only ntx_io (kernel/0010), as on RIDI's stock firmware.
+/dev/ntx_io                       u:object_r:ntx_io_device:s0

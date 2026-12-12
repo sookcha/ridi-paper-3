@@ -136,6 +136,12 @@
 		/* Warm/cool strings are on the opposite banks from E70Q10. */
 		ridi,swap-color-banks;
 	};
+
+	/* Rotation sensor; polled, so its interrupt line stays unused. */
+	accelerometer@1e {
+		compatible = "kionix,kx122";
+		reg = <0x1e>;
+	};
 };
 
 &iomuxc {

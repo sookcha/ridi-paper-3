@@ -11,8 +11,12 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk)
 
 PRODUCT_NAME := e60qu0_bringup
 PRODUCT_DEVICE := e60qu0
-PRODUCT_BRAND := RIDI
-PRODUCT_MODEL := RIDI Paper 3
+# RIDI's stock identity (Build.BRAND/MODEL/PRODUCT = ridi/ridipaper/rp1, the
+# last via TARGET_BUILD_PROP_PRODUCT_NAME in BoardConfig.mk): apps such as
+# KOReader recognise the RIDI Paper 3 by it. The visible device name stays
+# "RIDI Paper 3" (SettingsProvider default, Bluetooth build config).
+PRODUCT_BRAND := ridi
+PRODUCT_MODEL := ridipaper
 PRODUCT_MANUFACTURER := RIDI
 PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_CONFIG := normal xhdpi
@@ -147,3 +151,17 @@ $(error user builds need RIDI_E60QU0_KEY_DIR (private release keys))
 endif
 PRODUCT_DEFAULT_DEV_CERTIFICATE := $(RIDI_E60QU0_KEY_DIR)/releasekey
 endif
+
+# Screen rotation: KX122 accelerometer (kernel/0009) through the legacy
+# sensors HAL. ro.vendor.kx122.axes maps chip axes to Android's X,Y,Z.
+PRODUCT_PACKAGES += \
+    sensors.E60QU0 \
+    android.hardware.sensors@1.0-impl \
+    android.hardware.sensors@1.0-service
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.vendor.kx122.axes=-x,y,-z \
+    ro.vendor.kx122.tilt_up=down
+PRODUCT_COPY_FILES += \
+    device/ridi/e60qu0/ueventd.E60QU0.rc:root/ueventd.E60QU0.rc
