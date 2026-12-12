@@ -2619,6 +2619,31 @@ index 06d00be8..47638c38 100644
              // Enable or disable Cell Broadcast SMS
              loadSetting(stmt, Settings.Global.CDMA_CELL_BROADCAST_SMS,
                      RILConstants.CDMA_CELL_BROADCAST_SMS_DISABLED);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
+index 65bfabd1..2e53f799 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonView.java
+@@ -28,6 +28,7 @@ import android.metrics.LogMaker;
+ import android.os.AsyncTask;
+ import android.os.Bundle;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.util.AttributeSet;
+ import android.util.TypedValue;
+ import android.view.HapticFeedbackConstants;
+@@ -110,7 +111,11 @@ public class KeyButtonView extends ImageView implements ButtonInterface {
+         mAudioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+ 
+         mRipple = new KeyButtonRipple(context, this);
+-        setBackground(mRipple);
++        // E-Ink: the press ripple animates a circle on every tap, which the
++        // panel shows as repeated flashes. Keep the key itself static there.
++        if (!SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            setBackground(mRipple);
++        }
+     }
+ 
+     @Override
 diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
 index 83bd9ebd..abd049e3 100644
 --- a/services/core/java/com/android/server/BatteryService.java
